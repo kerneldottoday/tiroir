@@ -76,7 +76,7 @@ tiroir token list | revoke ID|NAME     see or revoke tokens (immediate)
 
 ## From your terminal
 
-Create a token on the server, then save it on your machine (any OS, Python 3.10+, `pipx install tiroir`):
+Create a token on the server, then save it on your machine (any OS, Python 3.10+, `pipx install git+https://github.com/kerneldottoday/tiroir`):
 
 ```bash
 ssh myserver tiroir token add laptop --quiet | tiroir login --url https://tiroir.example.org --token-stdin
