@@ -212,10 +212,11 @@ class Handler(WebHandler):
             self.json(403, {"error": access.NO_OFFER})
             return
         tag = ctx["label"] if ctx.get("token") else "terminal"
+        text = str(data.get("text", ""))[:model.MAX_TITLE + model.MAX_TEXT]
         with self.app.store.lock:
             d = self.app.store.read()
             try:
-                nid, note = agents.drop_note(d, str(data.get("text", ""))[:4000], str(data.get("project", ""))[:40],
+                nid, note = agents.drop_note(d, text, str(data.get("project", ""))[:40],
                                              str(data.get("status", ""))[:12], tag, self.app.names,
                                              ask=data.get("ask") is True, offer=data.get("offer") is True)
             except agents.DropError as exc:

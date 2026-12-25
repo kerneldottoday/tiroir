@@ -1,4 +1,4 @@
-"""The board as plain data: validation, drawers (projects), tabs (folders), notes, trash and migrations.
+"""The board as plain data: validation, drawers (projects), tabs (folders), notes and trash (older files: migrate.py).
 
 Everything here works on the dict read from notes.json and has no I/O, so it is easy to test.
 Vocabulary: a cabinet holds drawers, a project is a drawer, a folder is a tab inside a drawer, a note is a sticky note on a wall.
@@ -16,6 +16,9 @@ MAX_FOLDERS = 200
 MAX_PROJECTS = 100
 MAX_CABINETS = 20
 MAX_LINKS = 20         # threads tied to one note
+MAX_TITLE = 90
+MAX_TEXT = 20_000      # characters of a note
+MAX_ANSWER = 4000
 INBOX_ID = "parrivees"  # drawer of agent notes (historical id, kept for existing data)
 ORPHAN_ID = "pdivers"   # drawer that collects tabs whose drawer no longer exists
 MAIN_CABINET = "cmain"  # first cabinet, created for drawers that have none
@@ -23,8 +26,10 @@ STATUSES = ("todo", "doing", "info", "done")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 NAMES = {
-    "en": {"inbox": "inbox", "orphans": "misc", "cabinet": "main", "tabs": ("general", "docs", "ideas")},
-    "fr": {"inbox": "arrivées", "orphans": "divers", "cabinet": "principal", "tabs": ("général", "docs", "idées")},
+    "en": {"inbox": "inbox", "orphans": "misc", "cabinet": "main", "tabs": ("general", "docs", "ideas"),
+           "cut": "[…] cut here, the whole text is in {src}"},
+    "fr": {"inbox": "arrivées", "orphans": "divers", "cabinet": "principal", "tabs": ("général", "docs", "idées"),
+           "cut": "[…] coupé ici, le texte entier est dans {src}"},
 }
 
 
@@ -50,13 +55,13 @@ def clean_note(d: dict, base: dict | None = None) -> dict:
     out = dict(base or {"title": "", "body": "", "status": "info", "tag": "", "x": 0, "y": 0, "z": 1, "n": 0,
                         "createdAt": now_ms(), "updatedAt": now_ms(), "src": ""})
     if "title" in d:
-        out["title"] = str(d["title"])[:90]
+        out["title"] = str(d["title"])[:MAX_TITLE]
     if "body" in d:
-        out["body"] = str(d["body"])[:4000]
+        out["body"] = str(d["body"])[:MAX_TEXT]
     if "tag" in d:
         out["tag"] = str(d["tag"])[:24]
     if "answer" in d:  # your answer to an agent question (the « ask » flag itself comes only from the agent file)
-        out["answer"] = str(d["answer"])[:4000]
+        out["answer"] = str(d["answer"])[:MAX_ANSWER]
     if "offer" in d:  # « give it to the agents » (tasks.py)
         out["offer"] = d["offer"] is True
     if "status" in d and d["status"] in STATUSES:
@@ -176,36 +181,6 @@ def purge_trash(d: dict) -> None:
             del d[kind][k]
 
 
-# ---------- one-time migrations of older files ----------
-def migrate_folders(d: dict, names: dict) -> None:
-    """Oldest format: each note tag becomes a folder."""
-    for nid in sorted(d["notes"], key=lambda k: d["notes"][k].get("n", 0)):
-        note = d["notes"][nid]
-        d["notes"][nid] = {**note, "folder": folder_for_tag(d, note.get("tag", ""), names)}
-
-
-def migrate_projects(d: dict, names: dict) -> None:
-    """Cabinet format: each folder becomes a drawer whose first tab keeps its notes, with the default tabs next to it;
-    folders of agents go to the inbox drawer."""
-    agents = {k.split("/")[1].upper() for k in d["imported"] if k.count("/") >= 2}
-    tabs = names["tabs"]
-    for fid, f in sorted(d["folders"].items(), key=lambda kv: kv[1].get("order", 0)):
-        if f.get("deletedAt"):
-            d["folders"][fid] = {**f, "project": ""}
-        elif f.get("name", "").upper() in agents:
-            ensure_inbox(d, names)
-            d["folders"][fid] = {**f, "project": INBOX_ID}
-        else:
-            pid = "p" + fid[1:]
-            d["projects"][pid] = {"name": f["name"], "order": f.get("order", 0), "createdAt": f.get("createdAt", now_ms())}
-            if f.get("archived"):
-                d["projects"][pid]["archived"] = True
-            d["folders"][fid] = {**{k: v for k, v in f.items() if k != "archived"}, "name": tabs[0], "order": 0, "project": pid}
-            for i, name in enumerate(tabs[1:], start=1):
-                d["folders"][f"{fid}{i}"[:40]] = {"name": name, "order": i, "createdAt": now_ms(), "project": pid}
-    ensure_inbox(d, names)
-
-
 # ---------- threads between notes ----------
 def link_notes(d: dict, a: str, b: str):
     """Tie two notes together. The thread is stored once, on `a`; it has no direction for the reader."""
@@ -239,7 +214,7 @@ def text_conflict(note: dict, data: dict):
     overwritten: the current text is sent back. Without textAt (scripts, older pages) the last one wins."""
     if "textAt" not in data or data["textAt"] == note.get("textAt", 0):
         return None
-    limits = {"title": 90, "body": 4000}
+    limits = {"title": MAX_TITLE, "body": MAX_TEXT}
     if all(k not in data or str(data[k])[:n] == note.get(k, "") for k, n in limits.items()):
         return None
     return 409, {"error": "conflict", "title": note.get("title", ""), "body": note.get("body", ""), "textAt": note.get("textAt", 0)}

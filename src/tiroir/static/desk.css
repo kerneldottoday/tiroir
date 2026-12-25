@@ -57,6 +57,10 @@ body.tying #board,body.tying .note{cursor:crosshair}
   background:var(--plate);color:var(--plate-ink);font-weight:500;text-align:left;text-transform:lowercase}
 .m-plate span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .m-plate:hover{background:var(--ink);border-color:var(--ink);color:var(--on-ink)}
+.m-hint{outline:var(--line) solid var(--ink);outline-offset:2px;margin-bottom:6px}
+.m-text .hd,.note .hd{font-weight:600}
+.m-text .hd{margin-top:.5em}
+#cSleep b{background:transparent;color:inherit;border-color:currentColor}
 .m-root.empty .m-acts{display:none}
 .m-root.empty .m-body{grid-template-columns:minmax(0,560px);justify-content:center}
 .m-root.empty .m-card{text-align:center;border-style:dashed}

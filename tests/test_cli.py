@@ -67,3 +67,9 @@ def test_first_run_password_from_env(tmp_path, monkeypatch):
     assert pw.check("docker compose secret")
     first_run_password(pw, {"TIROIR_PASSWORD": "another one, ignored"})
     assert pw.check("docker compose secret")
+
+
+def test_version_flag(capsys):
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["--version"])
+    assert stop.value.code == 0 and capsys.readouterr().out.strip() == __version__

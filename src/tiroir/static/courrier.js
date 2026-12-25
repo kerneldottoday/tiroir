@@ -1,10 +1,12 @@
-/* Le courrier : ce que les agents ont laissé, une note à la fois. On la range dans un tiroir (1 à 9), on y répond, on la marque
-   faite, on la jette ou on la garde pour plus tard. Z annule la dernière action. */
+/* Le courrier : ce que les agents ont laissé, une note à la fois. On la range dans un tiroir (1 à 9, 0, ou Entrée pour le tiroir
+   suggéré), on y répond, on la marque faite, on la jette ou on la garde pour plus tard. Z annule la dernière action.
+   Les dormantes passent dans le même écran : tes notes à faire ou en cours que rien n'a touchées depuis 30 jours (G = garder). */
 (function () {
   'use strict';
-  var hub = window.ndsHub, link = document.getElementById('cMail');
+  var hub = window.ndsHub, link = document.getElementById('cMail'), sleepLink = document.getElementById('cSleep');
   if (!hub || !link) return;
   var root = null, ui = {}, cur = '', later = new Set(), undo = [], done = 0, lastFocus = null, moving = false;
+  var sleeping = false, hint = null; /* sleeping : on trie les dormantes ; hint : tiroir suggéré pour la note affichée */
   var calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   function el(tag, cls, text) {
@@ -27,13 +29,35 @@
     return hub.drawers().map(function (d, i) { return { d: d, c: rank[d.cabinet] || 0, i: i }; })
       .sort(function (a, b) { return a.c - b.c || a.i - b.i; }).map(function (x) { return x.d; });
   }
-  function queue() { return hub.mail().filter(function (n) { return !later.has(n.id); }); }
+  function queue() { return (sleeping ? hub.asleep() : hub.mail()).filter(function (n) { return !later.has(n.id); }); }
+
+  /* tiroir suggéré : son nom est dans la note, ou ses notes partagent avec elle des mots que les autres tiroirs n'ont pas */
+  function words(n) {
+    return new Set(window.ndsText.fold(n.title + ' ' + n.body).split(/[^a-z0-9]+/).filter(function (w) { return w.length > 4; }));
+  }
+  function suggest(n) {
+    var list = places(), text = ' ' + window.ndsText.fold(n.title + ' ' + n.body).replace(/[^a-z0-9]+/g, ' ') + ' ', seen = {}, mine = words(n);
+    var bags = list.map(function (d) {
+      var bag = new Set();
+      hub.inDrawer(d.id).forEach(function (o) { if (o.id !== n.id) words(o).forEach(function (w) { if (mine.has(w)) bag.add(w); }); });
+      bag.forEach(function (w) { seen[w] = (seen[w] || 0) + 1; });
+      return bag;
+    });
+    var best = null, top = 0, second = 0;
+    list.forEach(function (d, i) {
+      var name = window.ndsText.fold(d.name).replace(/[^a-z0-9]+/g, ' ').trim(), score = 0;
+      if (name.length > 1 && text.indexOf(' ' + name + ' ') >= 0) score += 8;
+      bags[i].forEach(function (w) { if (seen[w] === 1) score += 1; });
+      if (score > top) { second = top; top = score; best = d; } else if (score > second) second = score;
+    });
+    return top >= 3 && top >= second * 1.5 ? best : null; /* pas sûr = pas de suggestion */
+  }
 
   function build() {
     root = el('div', 'm-root'); root.hidden = true;
     root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', T('Courrier'));
     var top = el('header', 'm-top');
-    top.appendChild(el('div', 'h-brand', T('courrier')));
+    ui.name = el('div', 'h-brand'); top.appendChild(ui.name);
     ui.count = el('span', 'm-count'); ui.count.setAttribute('aria-live', 'polite'); top.appendChild(ui.count);
     ui.undo = button('h-link', T('annuler'), 'Z', back); top.appendChild(ui.undo);
     top.appendChild(button('h-link', T('fermer'), 'Échap', close));
@@ -48,6 +72,7 @@
     ui.ask.appendChild(ui.text); ui.ask.appendChild(button('btn primary', T('Répondre'), 'Ctrl ↵', reply));
     ui.acts = el('div', 'm-acts');
     ui.acts.appendChild(button('btn', T('fait'), 'F', finish));
+    ui.keep = button('btn', T('garder'), 'G', keep); ui.acts.appendChild(ui.keep);
     ui.acts.appendChild(button('btn', T('plus tard'), '→', skip));
     ui.acts.appendChild(button('btn', T('ouvrir'), 'O', openIt));
     ui.trash = button('btn', T('jeter'), 'Suppr', toss); ui.acts.appendChild(ui.trash);
@@ -70,8 +95,8 @@
     var wait = n.ask && !n.answer;
     ui.card.textContent = '';
     var head = el('div', 'm-head');
-    head.appendChild(el('span', '', (wait ? '❓ ' : '') + (n.by || n.tag || hub.place(n)).toLowerCase()));
-    head.appendChild(el('span', '', hub.date(n.createdAt)));
+    head.appendChild(el('span', '', (wait ? '❓ ' : '') + (sleeping ? hub.place(n) : n.by || n.tag || hub.place(n)).toLowerCase()));
+    head.appendChild(el('span', '', sleeping ? T('sans changement depuis {n} jours', { n: Math.floor((Date.now() - (n.updatedAt || n.createdAt)) / 86400000) }) : hub.date(n.createdAt)));
     ui.card.appendChild(head);
     ui.card.appendChild(el('h2', '', n.title || T('Sans titre')));
     var txt = el('div', 'm-text'); window.ndsText.body(txt, n.body, null); ui.card.appendChild(txt);
@@ -81,13 +106,15 @@
     }
     ui.ask.hidden = !wait;
     ui.trash.hidden = hub.role() !== 'admin';
+    ui.keep.hidden = !sleeping;
+    if (fresh) hint = sleeping ? null : suggest(n);
     if (fresh) { ui.text.value = ''; ui.card.scrollTop = 0; }
     showDrawers();
     if (fresh && (document.activeElement === ui.text || !root.contains(document.activeElement))) ui.card.focus();
   }
   function showEmpty() {
     ui.card.textContent = '';
-    ui.card.appendChild(el('h2', '', T(later.size ? 'le reste attend plus tard' : 'tout est rangé')));
+    ui.card.appendChild(el('h2', '', T(later.size ? 'le reste attend plus tard' : sleeping ? 'rien ne dort' : 'tout est rangé')));
     if (done) ui.card.appendChild(el('p', 'm-text', T(done === 1 ? '{n} note triée' : '{n} notes triées', { n: done })));
     ui.ask.hidden = true; ui.side.textContent = '';
     if (later.size) ui.card.appendChild(button('btn', T('les revoir'), '', function () { later.clear(); show(); }));
@@ -96,8 +123,12 @@
   function showDrawers() {
     ui.side.textContent = '';
     ui.side.appendChild(el('div', 'lab', T('ranger dans')));
+    if (hint) {
+      var b = button('m-plate m-hint', hint.name, T('Entrée'), function () { if (hint) file(hint); });
+      b.setAttribute('aria-label', T('suggéré') + ' : ' + hint.name); ui.side.appendChild(b);
+    }
     places().forEach(function (d, i) {
-      ui.side.appendChild(button('m-plate', d.name, i < 9 ? String(i + 1) : '', function () { file(d); }));
+      ui.side.appendChild(button('m-plate', d.name, i < 10 ? String((i + 1) % 10) : '', function () { file(d); }));
     });
   }
 
@@ -116,11 +147,14 @@
     keys.forEach(function (k) { prev[k] = n[k]; });
     undo.push({ id: id, prev: prev }); done++;
   }
-  function file(d) { leave('go-side', function (id) { remember(id, ['folder', 'x', 'y']); hub.file(id, d.id); if (waits(id)) later.add(id); }); }
+  function file(d) { leave('go-side', function (id) { remember(id, ['folder', 'x', 'y', 'updatedAt']); hub.file(id, d.id); if (sleeping) awake(id); if (waits(id)) later.add(id); }); }
   function waits(id) { var n = hub.note(id); return !!n && !n.deletedAt && n.ask && !n.answer; }
   /* tu écris une réponse et la question vient d'être réglée ailleurs : la carte reste, ta phrase ne part pas vers la suivante */
   function held() { return document.activeElement === ui.text && !waits(cur); }
-  function finish() { leave('go-side', function (id) { remember(id, ['status']); hub.patch(id, { status: 'done' }); }); }
+  function finish() { leave('go-side', function (id) { remember(id, ['status', 'updatedAt']); hub.patch(id, { status: 'done' }); }); }
+  /* garder : la note reste telle quelle et ne revient pas ici avant 30 jours */
+  function awake(id) { hub.patch(id, { updatedAt: Date.now() }); }
+  function keep() { if (sleeping) leave('go-side', function (id) { remember(id, ['updatedAt']); awake(id); }); }
   function skip() { leave('go-down', function (id) { later.add(id); undo.push({ id: id, later: true }); }); }
   function toss() {
     if (hub.role() !== 'admin') return;
@@ -144,9 +178,12 @@
   }
   function openIt() { var id = cur; if (!id) return; close(); hub.openNote(id); }
 
-  function open() {
+  function open(asleep) {
     if (!hub.canWrite()) return;
     if (!root) build();
+    sleeping = asleep === true;
+    ui.name.textContent = T(sleeping ? 'dormantes' : 'courrier');
+    root.setAttribute('aria-label', T(sleeping ? 'Notes dormantes' : 'Courrier'));
     lastFocus = document.activeElement;
     later.clear(); undo = []; done = 0; cur = '';
     root.hidden = false; show(); ui.card.focus();
@@ -161,14 +198,17 @@
     if (!root || root.hidden) {
       var free = hub.mode() === 'cabinet' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && document.getElementById('share').hidden && !document.querySelector('.k-root.show, .j-root:not([hidden])');
       if (free && !link.hidden && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); open(); }
+      if (free && !sleepLink.hidden && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); open(true); }
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    var digit = /^(Digit|Numpad)([1-9])$/.exec(e.code || ''); /* la touche, pas le caractère : sur un clavier français « 1 » donne « & » */
+    var digit = /^(Digit|Numpad)([0-9])$/.exec(e.code || ''); /* la touche, pas le caractère : sur un clavier français « 1 » donne « & » */
     var k = e.key.toLowerCase(), act = null;
     if (k === 'escape') act = close;
-    else if (digit) { var d = places()[Number(digit[2]) - 1]; act = function () { if (d) file(d); }; }
+    else if (digit) { var d = places()[(Number(digit[2]) + 9) % 10]; act = function () { if (d) file(d); }; }
+    else if (k === 'enter') { if (hint && !(e.target.closest && e.target.closest('button, a'))) act = function () { file(hint); }; }
     else if (k === 'f') act = finish;
+    else if (k === 'g') act = keep;
     else if (k === 'arrowright') act = skip;
     else if (k === 'o') act = openIt;
     else if (k === 'z') act = back;
@@ -186,11 +226,15 @@
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
   window.addEventListener('keydown', function (e) { if (root && !root.hidden && e.target === ui.text) return; onKey(e); }, true);
-  link.addEventListener('click', open);
+  link.addEventListener('click', function () { open(); });
+  sleepLink.addEventListener('click', function () { open(true); });
   hub.subscribe(function () {
     var n = hub.canWrite() ? hub.mail().length : 0;
     link.hidden = !n;
     document.getElementById('cMailN').textContent = String(n);
+    var z = hub.canWrite() ? hub.asleep().length : 0;
+    sleepLink.hidden = !z;
+    document.getElementById('cSleepN').textContent = String(z);
     if (root && !root.hidden && !moving && !held()) show();
   });
   window.ndsMail = { open: open };

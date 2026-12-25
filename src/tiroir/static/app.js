@@ -42,7 +42,7 @@
              x: num(d.x, 0), y: num(d.y, 0), z: num(d.z, 1), n: num(d.n, 0), createdAt: num(d.createdAt, 0), updatedAt: num(d.updatedAt, 0), src: str(d.src, ''),
              folder: str(d.folder, ''), deletedAt: num(d.deletedAt, 0), trashedWith: str(d.trashedWith, ''),
              ask: d.ask === true, answer: str(d.answer, ''),
-             offer: d.offer === true, by: str(d.by, ''), textAt: num(d.textAt, 0),
+             offer: d.offer === true, by: str(d.by, ''), takenAt: num(d.takenAt, 0), textAt: num(d.textAt, 0),
              links: Array.isArray(d.links) ? d.links.filter(function (x) { return typeof x === 'string'; }) : [],
              replies: Array.isArray(d.replies) ? d.replies : [] };
   }
@@ -122,7 +122,7 @@
   function persist(id, patch) {
     var n = notes.get(id);
     if (!n) return;
-    if (patch.title !== undefined || patch.body !== undefined || patch.status !== undefined || patch.tag !== undefined) patch.updatedAt = Date.now();
+    if (patch.title !== undefined || patch.body !== undefined || patch.status !== undefined || patch.tag !== undefined) patch.updatedAt = patch.updatedAt || Date.now();
     Object.keys(patch).forEach(function (k) { n[k] = patch[k]; });
     updateCard(id); renderList(); wall.draw();
     sendPatch(id, patch);
@@ -274,7 +274,7 @@
     el.children[2].textContent = n.title || T('Sans titre');
     if (window.ndsText) window.ndsText.body(el.children[3], n.body, readOnly || n.deletedAt ? null : function (txt) {
       persist(id, { body: txt }); if (sel === id) $('fBody').value = txt;
-    });
+    }, 40);
     else el.children[3].textContent = n.body;
     el.children[3].style.display = n.body ? '' : 'none';
     el.classList.toggle('sel', sel === id);
@@ -304,10 +304,10 @@
       b.addEventListener('click', function () { filter = k; renderList(); });
       chipsEl.appendChild(b);
     });
-    var q = query.trim().toLowerCase();
+    var hit = window.ndsText ? window.ndsText.finder(query) : { empty: true };
     var arr = vis.filter(function (n) {
       if (filter !== 'all' && n.status !== filter) return false;
-      return !q || (n.title + ' ' + n.body + ' ' + n.tag).toLowerCase().indexOf(q) >= 0;
+      return hit.empty || hit(n);
     }).sort(function (a, b) { return STATUS[a.status].order - STATUS[b.status].order || b.updatedAt - a.updatedAt; });
     rowsEl.textContent = '';
     arr.forEach(function (n) {
@@ -403,6 +403,7 @@
     });
     return c;
   }
+  var SLEEP = 30 * 86400000;
   var hubCb = null, hubSubs = [];
   function renderFolders() {
     $('fActs').hidden = !(liveFolder(cur) && isAdmin());
@@ -749,10 +750,10 @@
     },
     /* recherche partout (Ctrl+K) et ouverture d'une note trouvée */
     search: function (q) {
-      q = String(q || '').trim().toLowerCase();
-      if (!q) return [];
+      var hit = window.ndsText.finder(q);
+      if (hit.empty) return [];
       return Array.from(notes.values()).filter(function (n) {
-        return !n.deletedAt && (n.title + ' ' + n.body + ' ' + n.tag).toLowerCase().indexOf(q) >= 0;
+        return !n.deletedAt && hit(n);
       }).sort(function (a, b) { return b.updatedAt - a.updatedAt; }).slice(0, 30).map(function (n) {
         var f = folders.get(n.folder), p = f && projects.get(f.project);
         return { id: n.id, title: n.title || T('Sans titre'), status: n.status, ask: n.ask && !n.answer,
@@ -814,6 +815,17 @@
         .sort(function (a, b) { return a.createdAt - b.createdAt; });
       var asked = live.filter(function (n) { return n.ask && !n.answer; });
       return asked.concat(live.filter(function (n) { return tabs.has(n.folder) && !(n.ask && !n.answer); }));
+    },
+    /* les dormantes : à faire ou en cours, sans changement depuis 30 jours, hors courrier et hors travail d'un agent */
+    asleep: function () {
+      var mail = new Set(this.mail().map(function (n) { return n.id; })), limit = Date.now() - SLEEP;
+      return Array.from(notes.values()).filter(function (n) {
+        return !n.deletedAt && (n.status === 'todo' || n.status === 'doing') && !n.by && !n.offer && (n.updatedAt || n.createdAt) < limit && !mail.has(n.id);
+      }).sort(function (a, b) { return a.updatedAt - b.updatedAt; });
+    },
+    inDrawer: function (pid) {
+      var ids = new Set(projectFolders(pid).map(function (f) { return f.id; }));
+      return Array.from(notes.values()).filter(function (n) { return !n.deletedAt && ids.has(n.folder); });
     },
     drawers: function () {
       return sortedProjects().filter(function (p) { return p.id !== INBOX && !p.archived && firstTab(p.id); }).map(function (p) { return { id: p.id, name: p.name, cabinet: p.cabinet }; });

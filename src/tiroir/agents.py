@@ -22,8 +22,9 @@ from . import model
 from .store import write_file
 
 MAX_AGENT_DIRS = 20
-MAX_FILES_PER_DIR = 200
-MAX_READ = 6000
+MAX_FILES_PER_DIR = 5000  # looked at in one folder; imported ones cost nothing
+MAX_NEW_PER_PASS = 100    # the next ones come ten seconds later
+MAX_READ = 100_000
 MAX_FILE = 200_000
 
 
@@ -83,12 +84,30 @@ def drawer_tab(d: dict, project_name: str) -> str:
     return tabs[0][1] if tabs else ""
 
 
-def _note_from_text(raw: str, stem: str) -> tuple[str, str]:
-    """Title = first markdown heading (or the file name), body = the other non-empty lines (cut by model.clean_note)."""
-    lines = [ln.rstrip() for ln in raw.splitlines()]
-    title = next((ln.lstrip("# ").strip() for ln in lines if ln.strip().startswith("#")), "") or stem.replace("-", " ")
-    body = [ln for ln in lines if not ln.strip().startswith("#") and ln.strip() and set(ln.strip()) != {"-"}]
-    return title, "\n".join(body)
+HEADING = re.compile(r"^\s{0,3}#{1,6}\s*[^#\s]")
+RULE = re.compile(r"^\s*-{3,}\s*$")
+FENCE = re.compile(r"^\s*(```|~~~)")
+
+
+def note_from_text(raw: str, stem: str, src: str, names: dict) -> tuple[str, str]:
+    """Title = first markdown heading (or the file name). Body = everything else as written, other headings included; only
+    separators and repeated empty lines go. A text too long for a note ends with a line that says so."""
+    title, code = "", False
+    body: list[str] = []
+    for ln in (x.rstrip() for x in raw.splitlines()):
+        if FENCE.match(ln):
+            code = not code
+        elif not code and not title and HEADING.match(ln):
+            title = ln.strip().lstrip("#").strip()
+            continue
+        elif not code and (RULE.match(ln) or (not ln and (not body or not body[-1]))):
+            continue
+        body.append(ln)
+    text = "\n".join(body).strip("\n")
+    if len(text) > model.MAX_TEXT:
+        end = "\n" + names["cut"].format(src=src)
+        text = text[:model.MAX_TEXT - len(end)].rstrip() + end
+    return title or stem.replace("-", " "), text
 
 
 def _agent_files(root: Path):
@@ -106,6 +125,11 @@ def _agent_files(root: Path):
             yield ent.name, Path(fe.path)
 
 
+def full(d: dict) -> bool:
+    """No room left for the notes of agents: empty the trash or delete old ones."""
+    return len(d["notes"]) >= model.MAX_NOTES or sum(1 for n in d["notes"].values() if n.get("src")) >= model.MAX_AGENT_NOTES
+
+
 def import_agent_notes(d: dict, agents_dir: Path | None, names: dict) -> bool:
     """Add one note per new agent file. True if the board changed."""
     if agents_dir is None or not agents_dir.is_dir() or agents_dir.is_symlink():
@@ -113,20 +137,20 @@ def import_agent_notes(d: dict, agents_dir: Path | None, names: dict) -> bool:
     root = agents_dir.resolve()
     changed = False
     n_max = max([n.get("n", 0) for n in d["notes"].values()] or [0])
-    agent_notes = sum(1 for n in d["notes"].values() if n.get("src"))
     count = len(d["imported"])
+    new = 0
     for agent, p in _agent_files(root):
         rel = f"from-agents/{agent}/{p.name}"
         if p.suffix not in (".md", ".txt") or rel in d["imported"]:
             continue
-        if agent_notes >= model.MAX_AGENT_NOTES or len(d["notes"]) >= model.MAX_NOTES:
+        if new >= MAX_NEW_PER_PASS or full(d):
             break
         raw = read_agent_file(p, root)
         if raw is None:
             continue
         head, text = split_header(raw)
         meta = read_header(head)
-        title, body = _note_from_text(text, p.stem)
+        title, body = note_from_text(text, p.stem, rel, names)
         nid = "a" + hashlib.sha1(rel.encode()).hexdigest()[:12]
         n_max += 1
         folder = drawer_tab(d, meta["project"]) or model.folder_for_tag(d, agent.upper(), names)
@@ -136,7 +160,7 @@ def import_agent_notes(d: dict, agents_dir: Path | None, names: dict) -> bool:
         d["notes"][nid] = {**note, "src": rel, **({"ask": True} if meta["ask"] else {})}
         d["imported"][rel] = nid
         count += 1
-        agent_notes += 1
+        new += 1
         changed = True
     return changed
 

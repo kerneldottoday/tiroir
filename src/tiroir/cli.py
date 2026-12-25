@@ -113,6 +113,7 @@ def show_log(cfg: Config, limit: int) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="tiroir", description="A filing cabinet for your sticky notes, on your own server.")
+    p.add_argument("-V", "--version", action="version", version=__version__)
     p.add_argument("--data", help="data folder (default: TIROIR_DATA_DIR or ~/.local/share/tiroir)")
     sub = p.add_subparsers(dest="cmd")
     s = sub.add_parser("serve", help="start the server (default)")
