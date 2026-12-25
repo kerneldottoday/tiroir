@@ -338,3 +338,31 @@ def test_search_finds_words_without_accents_in_any_order(site):
     page.keyboard.press("Control+k")
     page.locator(".k-in").fill("depot reseau")
     expect(page.locator(".k-row")).to_contain_text("Câble du dépôt")
+
+
+def test_drawers_and_tabs_from_the_page(site):
+    page = site.open()
+    expect(page.locator("#cMailN")).to_have_text("3")
+    pid = page.evaluate("ndsHub.createProject('  attic   room ', 'cmain')")
+    _until(page, lambda: site.board(site.admin)[0].get(pid, {}).get("name") == "attic room")
+    _until(page, lambda: [f["project"] for f in site.board(site.admin)[1].values()].count(pid) == 3)
+    page.evaluate("p => { ndsHub.renameProject(p, 'attic'); ndsHub.reorderProjects([p, 'pa', 'pb']); ndsHub.archiveProject(p, true); }", pid)
+    _until(page, lambda: {k: site.board(site.admin)[0][pid].get(k) for k in ("name", "order", "archived")}
+           == {"name": "attic", "order": 0, "archived": True})
+    page.evaluate("ndsHub.archiveFolder('fb', true); ndsHub.deleteProject('pa')")
+    _until(page, lambda: _saved(site, "n1").get("trashedWith") == "fa" and site.board(site.admin)[1]["fb"].get("archived"))
+    page.locator("#toast button").click()  # undo
+    _until(page, lambda: not _saved(site, "n1").get("deletedAt"))
+    page.evaluate("ndsHub.open('fa')")
+    page.locator("#fRen").click()
+    page.keyboard.type("quotes")
+    page.keyboard.press("Enter")
+    _until(page, lambda: site.board(site.admin)[1]["fa"]["name"] == "quotes")
+    page.locator("#fDelF").click()
+    page.locator("#fDelF").click()
+    _until(page, lambda: bool(site.board(site.admin)[1]["fa"].get("deletedAt")))
+    page.goto(site.base + "/#/trash")
+    row = page.locator(".tf-row")
+    expect(row).to_contain_text("quotes")
+    row.get_by_role("button", name="Restore").click()
+    _until(page, lambda: not _saved(site, "n2").get("deletedAt"))

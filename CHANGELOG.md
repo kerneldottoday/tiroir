@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.1.0
+
+- **Agent notes keep their whole text**: headings, empty lines and code blocks were dropped, and anything after 4,000 characters was lost
+  without a word. A note now holds 20,000 characters, and says so when it is cut. Notes cut by an older version are read again from their
+  file when the server starts, unless you changed them.
+- **Dormant notes**: what you left « to do » or « doing » for 30 days, reviewed one at a time in the mail screen (« dormant », or `D`).
+  `G` keeps a note for 30 more days.
+- **Mail**: a suggested drawer when one stands out (`Enter`), and `0` for the tenth drawer.
+- **Search** ignores accents and word order, on the page, in the terminal and for agents.
+- **One copy of the board a day**, the last 14 in `<data>/daily/`. The three rotating backups could all come from the same minute.
+- An agent that says nothing for 24 hours no longer holds the note it took: another one may take it.
+- Fixed: past 200 files in the folder of one agent, new ones were ignored. A board too full to take agent notes says so in the server log.
+- `tiroir --version`.
+- Inside: `app.js` split into `board.js`, `saving.js`, `drawers.js`, `hub.js` and `app.js`; older-file upgrades in `migrate.py`;
+  the tests in a real browser run in CI.
+
 ## 2.0.0
 
 The cabinet that gets sorted, and agents that work from it. The data file keeps its format: 2.0 reads a 1.x board as it is,

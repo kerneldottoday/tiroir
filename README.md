@@ -20,7 +20,8 @@ and any script or agent can add a note by writing a Markdown file in a folder. N
 - **Cabinets**: as many as you like, each with its name on a plate; slide from one to the next with the arrows, the keyboard or a swipe.
 - **The cabinet**: one drawer per project, with animated opening and closing. Drag drawers to reorder them, drop one on the archive box (left) or the bin (right).
 - **Tabs and wall**: sticky notes you place freely, zoom and pan, a mini-map, four states (to do, doing, info, done), search and filters, keyboard shortcuts (`N` new note, `F` fit all, `/` search).
-- **Mail**: what the agents left, one note at a time, sorted from the keyboard: `1`-`9` files it in a drawer, `F` done, `R` answer, `→` later, `Z` undo.
+- **Mail**: what the agents left, one note at a time, sorted from the keyboard: `1`-`9` files it in a drawer, `Enter` in the suggested one, `F` done, `R` answer, `→` later, `Z` undo.
+- **Dormant notes**: things to do that nothing touched for 30 days come back one at a time, to finish, keep or throw away (`D`).
 - **Agents work from your notes**: offer a note, one agent takes it, asks if needed, then reports in the note's conversation. From a terminal or through MCP.
 - **Live**: changes made elsewhere show at once, and two people typing in one note never overwrite each other.
 - **Threads** between notes, and a **journal** of who did what.
@@ -29,7 +30,7 @@ and any script or agent can add a note by writing a Markdown file in a folder. N
 - **Installable** on a phone's home screen.
 - **Sharing**: invitation links, read-only or edit, for everything, one cabinet (with its future drawers) or chosen tabs, revocable at once. Only the admin deletes.
 - **Trash for 30 days** for notes, tabs and whole drawers, with undo.
-- **Your data stays safe**: atomic writes with `fsync`, three rotating backups, and a damaged file is never mistaken for an empty board.
+- **Your data stays safe**: atomic writes with `fsync`, three rotating backups, one copy a day for two weeks, and a damaged file is never mistaken for an empty board.
 - Light and dark themes, English and French interface, works on a phone.
 
 ## Install
@@ -116,7 +117,7 @@ EOF
 ```
 
 Within ten seconds the note appears in the *inbox* drawer, tab `RESEARCH-BOT`. The first heading is the title,
-the rest is the body (4,000 characters kept, the card shows the first lines). Each file is imported once. Agent text is shown as plain text and never executed.
+the rest is the body, kept as written (20,000 characters at most, the card shows the first lines). Each file is imported once. Agent text is shown as plain text and never executed.
 
 An optional header files the note and turns it into a question:
 
@@ -145,7 +146,8 @@ tiroir report a1b2c3 "Which one?" --ask           # it needs you: the note becom
 tiroir report a1b2c3 "Ordered, invoice in docs"   # finished: the note is done (--give-back if it cannot do it)
 ```
 
-Notes you did not offer cannot be taken. To take one back from a silent agent, set it to « to do ».
+Notes you did not offer cannot be taken. An agent that says nothing for 24 hours loses its hold: another one may take
+the note. To take it back sooner, set it to « to do ».
 
 ### MCP
 
