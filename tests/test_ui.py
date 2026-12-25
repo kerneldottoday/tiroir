@@ -383,3 +383,49 @@ def test_the_tabs_of_a_new_drawer_wait_for_it(site):
     assert len(site.board(site.admin)[1]) == 3
     held[0].continue_()
     _until(page, lambda: [f["project"] for f in site.board(site.admin)[1].values()].count(pid) == 3)
+
+
+def test_bold_and_code_are_shown_without_their_marks(site):
+    text = "\n".join([
+        "This is **not** done: run `a **b** c` now",
+        "2**3 and 4**5, a ** b, `alone, **open",
+        "- [ ] **bold** task",
+        "```sh",
+        "- [ ] **raw** <b>x</b>",
+        "```",
+        "**see https://example.org/x** end",
+        "- [ ] first **half",
+        "  second** half, then **lost",
+        "",
+        "found**",
+        "``` never closed",
+    ])
+    site.call("PUT", "/api/notes/md", site.admin, {"title": "Marks", "body": text, "folder": "fa"})
+    page = site.open()
+    expect(page.locator("#cMailN")).to_have_text("3")
+    page.evaluate("t => { const d = document.createElement('div'); d.id = 'md'; document.body.append(d); ndsText.body(d, t, null); }", text)
+    rows = page.locator("#md > div")
+    assert rows.evaluate_all("r => r.map(x => x.textContent)") == [
+        "This is not done: run a **b** c now",
+        "2**3 and 4**5, a ** b, `alone, **open",
+        "bold task",
+        "- [ ] **raw** <b>x</b>",
+        "see example.org/x end",
+        "first half",
+        "  second half, then **lost",
+        "\xa0",
+        "found**",
+        "``` never closed",
+    ]
+    assert page.locator("#md strong").all_inner_texts() == ["not", "bold", "see example.org/x", "half", "second"]
+    assert page.locator("#md code").all_inner_texts() == ["a **b** c"]
+    assert page.locator("#md strong a").get_attribute("href") == "https://example.org/x"
+    assert page.evaluate("t => ndsText.progress(t)", text) == [0, 2]
+    assert page.locator("#md input").first.get_attribute("aria-label") == "bold task"
+    ticked = """t => { let out; const d = document.createElement('div'); document.body.append(d); ndsText.body(d, t, s => { out = s; });
+        d.querySelectorAll('input')[1].click(); return out; }"""
+    # the marks added on screen are not saved
+    assert page.evaluate(ticked, text) == text.replace("- [ ] first **half", "- [x] first **half")
+    slow = "for (const t of ['**a ', '` ', '**a`', '*']) ndsText.plain(t.repeat(20000 / t.length))"
+    assert page.evaluate("() => { const t = performance.now(); " + slow + "; return performance.now() - t; }") < 500
+    assert site.board(site.admin)[2]["md"]["body"] == text
