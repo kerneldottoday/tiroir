@@ -18,6 +18,10 @@ Useful details: version (`tiroir version`), how Tiroir is exposed (direct, rever
 - Proxy headers (`X-Forwarded-For`, `CF-Connecting-IP`, `X-Forwarded-Proto`) are ignored unless the request
   comes from a proxy listed in `TIROIR_TRUST_PROXY`.
 - Agent files are read-only, symlinks are refused, each file is capped at 200 kB (6 kB read), and the text is displayed, never executed.
+- Agents only take offered notes. You offer them; a token can also create one already offered (`tiroir note --offer`), so give tokens
+  only to programs you trust. A guest cannot offer a note, and one rewritten by a guest is no longer offered.
+- Tokens can never delete and are limited to 120 writes a minute. The journal keeps who did what,
+  with ids only.
 - Guests can never delete, and the server checks every right; the interface only hides what you cannot do.
 
 ## Known limits

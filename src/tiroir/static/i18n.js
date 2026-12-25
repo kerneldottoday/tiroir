@@ -50,6 +50,22 @@
     'des intercalaires': 'some tabs', 'Les tiroirs que tu ajouteras plus tard à ce meuble seront visibles aussi.': 'Drawers you add to this cabinet later will be visible too.',
     'Choisis au moins un intercalaire.': 'Pick at least one tab.', 'Aucun lien pour l’instant.': 'No link yet.', 'Copier le lien': 'Copy the link',
     'Impossible de charger les liens.': 'Could not load the links.', 'Erreur : {m}': 'Error: {m}',
+    /* courrier, fils, agents, journal */
+    'courrier': 'mail', 'Courrier': 'Mail', '{n} à trier': '{n} to sort', 'annuler': 'undo', 'Échap': 'Esc', 'Suppr': 'Del', 'Ta réponse': 'Your answer',
+    'fait': 'done', 'plus tard': 'later', 'ouvrir': 'open', 'jeter': 'throw away', 'ranger dans': 'file in', 'Ranger dans un tiroir': 'File in a drawer',
+    'tout est rangé': 'all sorted', 'le reste attend plus tard': 'the rest waits for later', 'les revoir': 'see them again',
+    '{n} note triée': '{n} note sorted', '{n} notes triées': '{n} notes sorted',
+    'Fils': 'Threads', '+ relier à une note': '+ tie to a note', 'touche l’autre note à relier': 'now pick the other note', 'couper': 'cut',
+    'Couper le fil vers {t}': 'Cut the thread to {t}', 'Conversation': 'Conversation', 'Ton message': 'Your message', 'Envoyer': 'Send', 'toi': 'you', 'tu': 'you',
+    'message pas envoyé : {m}': 'message not sent: {m}', 'agents': 'agents', 'confier aux agents': 'give to the agents',
+    'confiée aux agents, prise par {a}': 'given to the agents, taken by {a}', 'confiée aux agents, faite par {a}': 'given to the agents, done by {a}',
+    'cette question est déjà réglée': 'this question is already settled',
+    'cette note a changé ailleurs : ta version est à côté': 'this note changed elsewhere: your version is next to it',
+    'refusé par le serveur : {m}': 'refused by the server: {m}',
+    'journal': 'journal', 'Impossible de charger le journal.': 'Could not load the journal.', 'a créé': 'created', 'a modifié': 'edited', 'a rangé': 'moved',
+    'a terminé': 'finished', 'a répondu à': 'answered', 'a relié': 'tied', 'a jeté': 'threw away', 'a restauré': 'restored', 'a effacé': 'deleted',
+    'a pris': 'took', 'a écrit dans': 'wrote in', 'a rendu compte de': 'reported on', 'une note': 'a note', 'un intercalaire': 'a tab', 'un tiroir': 'a drawer',
+    'un lien de partage': 'a share link',
     /* theme */
     'sombre': 'dark', 'clair': 'light', 'Passer en thème clair': 'Switch to the light theme', 'Passer en thème sombre': 'Switch to the dark theme',
     /* sharing */

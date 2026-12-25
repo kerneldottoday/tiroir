@@ -158,6 +158,28 @@ def waiting(board: dict) -> tuple[list[dict], list[dict]]:
     return inbox, questions
 
 
+def tasks(board: dict, me: str) -> tuple[list[dict], list[dict]]:
+    """(notes `me` is working on, notes offered to agents and free to take), oldest first."""
+    live = sorted((n for n in board.get("notes", []) if not n.get("deletedAt")), key=lambda n: n.get("createdAt", 0))
+    mine = [n for n in live if me and n.get("by") == me and n.get("status") == "doing"]
+    free = [n for n in live if n.get("offer") and not n.get("by") and n.get("status") in ("todo", "info")]
+    return mine, free
+
+
+def search(board: dict, words: str) -> list[dict]:
+    """Live notes holding every word (title, text, tag), the most recent first, 30 at most."""
+    want = words.lower().split()
+    hits = [n for n in board.get("notes", []) if want and not n.get("deletedAt")
+            and all(w in f"{n.get('title', '')} {n.get('body', '')} {n.get('tag', '')}".lower() for w in want)]
+    return sorted(hits, key=lambda n: -n.get("updatedAt", 0))[:30]
+
+
+def drawers(board: dict) -> list[str]:
+    """Names of the drawers in use, in the order of the cabinet."""
+    live = [p for p in board.get("projects", []) if not p.get("deletedAt") and not p.get("archived")]
+    return [clean(p.get("name", "")) for p in sorted(live, key=lambda p: p.get("order", 0))]
+
+
 def find_note(board: dict, prefix: str) -> dict:
     hits = [n for n in board.get("notes", []) if n["id"].startswith(prefix) and not n.get("deletedAt")]
     if len(hits) != 1:
@@ -183,17 +205,25 @@ def when(ms) -> str:
         return ""
 
 
+def said(text) -> str:
+    """Text of a note, unable to imitate the « ── who » lines that render adds."""
+    return re.sub(r"(?m)^(\s*)[─━—]{2,}", r"\1--", clean(text)).rstrip()
+
+
 def render(n: dict, board: dict) -> str:
     """One note in full for the terminal: header line, place, then title, text and answer (control characters removed)."""
     tabs = {f["id"]: f for f in board.get("folders", [])}
     drawers = {p["id"]: p.get("name", "") for p in board.get("projects", [])}
     tab = tabs.get(n.get("folder", ""), {})
     place = " › ".join(clean(x) for x in (drawers.get(tab.get("project", ""), ""), tab.get("name", "")) if x)
-    head = [clean(n["id"])[:8], clean(n.get("status", "")), clean(n.get("tag", "")), when(n.get("createdAt"))]
+    held = f"taken by {clean(n['by'])}" if n.get("by") else "offered to agents" if n.get("offer") else ""
+    head = [clean(n["id"])[:8], clean(n.get("status", "")), clean(n.get("tag", "")), when(n.get("createdAt")), held]
     out = ["  ".join(x for x in head if x), *([place] if place else []), *([f"from {clean(n['src'])}"] if n.get("src") else []), ""]
     out += [("? " if n.get("ask") else "") + clean(n.get("title", "")) + ("  (question)" if n.get("ask") else "")]
-    out += ["", clean(n["body"]).rstrip()] if str(n.get("body", "")).strip() else []
-    out += ["", "── answer", clean(n["answer"]).rstrip()] if str(n.get("answer", "")).strip() else []
+    out += ["", said(n["body"])] if str(n.get("body", "")).strip() else []
+    out += ["", "── answer", said(n["answer"])] if str(n.get("answer", "")).strip() else []
+    for r in n.get("replies", []):
+        out += ["", f"── {clean(r.get('who', ''))}  {when(r.get('at'))}", said(r.get("text", ""))]
     return "\n".join(out)
 
 
@@ -204,9 +234,10 @@ def cmd_show(url: str, token: str, prefix: str, as_json: bool) -> str:
     return json.dumps(note, ensure_ascii=False, indent=2) if as_json else render(note, board)
 
 
-def cmd_note(url: str, token: str, text: str, project: str, status: str, ask: bool = False) -> str:
+def cmd_note(url: str, token: str, text: str, project: str, status: str, ask: bool = False, offer: bool = False) -> str:
     """Drop a note; with `ask`, a question: its answer is read back with « tiroir show <id> »."""
-    r = call(url, token, "POST", "/api/drop", {"text": text, "project": project, "status": status, **({"ask": True} if ask else {})})
+    r = call(url, token, "POST", "/api/drop", {"text": text, "project": project, "status": status,
+                                               **({"ask": True} if ask else {}), **({"offer": True} if offer else {})})
     kind = "question" if ask else "note"
     return f"tiroir: {kind} {r.get('id', '')[:8]} dropped{' in ' + project if project else ' in the inbox'}."
 
@@ -226,6 +257,26 @@ def cmd_answer(url: str, token: str, prefix: str, text: str) -> str:
     note = find_note(call(url, token, "GET", "/api/notes"), prefix)
     call(url, token, "PATCH", f"/api/notes/{note['id']}", {"answer": text, "status": "done", "updatedAt": int(time.time() * 1000)})
     return f"tiroir: answered « {clean(note.get('title', ''))[:50]} »."
+
+
+def cmd_next(url: str, token: str, as_json: bool) -> str:
+    """What an agent can work on: the notes it holds, then the ones offered to agents."""
+    board = call(url, token, "GET", "/api/notes")
+    mine, free = tasks(board, call(url, token, "GET", "/api/me").get("label", ""))
+    if as_json:
+        return json.dumps({"yours": mine, "free": free}, ensure_ascii=False, indent=2)
+    tabs = {f["id"]: f.get("name", "") for f in board.get("folders", [])}
+    out = [f"yours ({len(mine)})"] + [line(n, tabs) for n in mine] if mine else []
+    out += [f"free ({len(free)})"] + [line(n, tabs) for n in free] if free else []
+    return "\n".join(out) or "tiroir: nothing to take."
+
+
+def cmd_work(url: str, token: str, action: str, prefix: str, body: dict | None = None) -> str:
+    """take, reply or report: the server checks who holds the note."""
+    note = find_note(call(url, token, "GET", "/api/notes"), prefix)
+    call(url, token, "POST", f"/api/notes/{note['id']}/{action}", body or {})
+    said = {"take": "taken", "reply": "replied to", "report": "reported on"}[action]
+    return f"tiroir: {said} « {clean(note.get('title', ''))[:50]} »."
 
 
 def cmd_done(url: str, token: str, prefix: str) -> str:

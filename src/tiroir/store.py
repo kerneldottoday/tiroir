@@ -5,8 +5,10 @@ it is set aside, the newest valid backup is restored, and without one every read
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -51,12 +53,30 @@ class NotesStore:
         self.dir = data_dir
         self.path = data_dir / "notes.json"
         self.lock = threading.Lock()
+        self._news = threading.Condition()
+        self._writes = 0
+        self._key = secrets.token_bytes(16)
 
     def backup_path(self, i: int) -> Path:
         return self.dir / f"notes.json.bak{i}"
 
     def exists(self) -> bool:
         return self.path.exists()
+
+    def rev(self) -> str:
+        """Changes with every write, even one made by another program (used to know when to reload).
+        Opaque: guests receive it, and must not learn the size of the board or when it was written."""
+        try:
+            st = self.path.stat()
+        except OSError:
+            return "0"
+        state = f"{st.st_mtime_ns}-{st.st_size}-{self._writes}".encode()
+        return hashlib.blake2s(state, key=self._key, digest_size=12).hexdigest()
+
+    def wait_news(self, seconds: float) -> None:
+        """Sleep until this process writes the board, at most `seconds`."""
+        with self._news:
+            self._news.wait(seconds)
 
     def raw(self) -> dict | None:
         """The file as stored, without defaults (used by one-time migrations)."""
@@ -77,6 +97,9 @@ class NotesStore:
         self.dir.mkdir(parents=True, exist_ok=True)
         self._rotate()
         write_file(self.path, json.dumps(d, ensure_ascii=False))
+        with self._news:
+            self._writes += 1
+            self._news.notify_all()
 
     def _rotate(self) -> None:
         """Before each write: valid notes.json -> .bak1 -> .bak2 -> .bak3 (the oldest is overwritten)."""

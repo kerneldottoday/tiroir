@@ -18,6 +18,7 @@ import re
 import secrets
 import threading
 import time
+from collections.abc import Set
 from pathlib import Path
 
 SESSION_DAYS = 30
@@ -172,8 +173,13 @@ def can_see(ctx: dict, note: dict, existing: set[str]) -> bool:
     return in_scope(ctx, note.get("folder", ""), existing)
 
 
-def can_write(ctx: dict, method: str, note: dict | None, data: dict, existing: set[str]) -> str | None:
-    """None if allowed, else the reason. Admin: everything. Edit: create / edit inside its scope, never delete."""
+NO_OFFER = "only the owner gives notes to the agents"
+
+
+def can_write(ctx: dict, method: str, note: dict | None, data: dict, existing: set[str],
+              visible: Set[str] = frozenset()) -> str | None:
+    """None if allowed, else the reason. Admin: everything. Edit: create / edit inside its scope, never delete.
+    `visible` = ids of the notes this session sees (a thread can only be tied to one of them)."""
     if ctx["role"] == "admin":
         return None
     if ctx["role"] != "edit":
@@ -184,6 +190,10 @@ def can_write(ctx: dict, method: str, note: dict | None, data: dict, existing: s
         return "out of your scope"
     if note is None and method != "PUT":
         return "missing"
+    if any(k in data and str(data[k]) not in visible for k in ("link", "unlink")):
+        return "note out of your scope"
+    if "offer" in data and (data["offer"] is True) != bool((note or {}).get("offer")):
+        return NO_OFFER
     target = data.get("folder", note.get("folder", "") if note else "")
     if not in_scope(ctx, str(target or ""), existing):
         return "tab out of your scope"

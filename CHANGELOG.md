@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.0.0
+
+The cabinet that gets sorted, and agents that work from it. The data file keeps its format: 2.0 reads a 1.x board as it is,
+and a 1.3 server can still open a 2.0 board (it ignores the new fields).
+
+- **Mail**: one agent note at a time, full screen, questions first. `1`-`9` files it in a drawer, `F` done, `→` later, `R` answer,
+  `Del` throws it away, `Z` undoes. Open it from the cabinet (« mail 12 ») or with `C`.
+- **Live**: a change made on another device, by a guest or by an agent shows at once (it took up to 10 seconds), and the page
+  no longer downloads the whole board every 10 seconds.
+- **Nothing is overwritten**: if a note changed elsewhere while you were typing, both texts are kept, yours in a note next to it.
+  A change made while the server is unreachable is sent when it comes back (it was lost before).
+- **Give a note to the agents**: an agent takes it (only one can), writes in the conversation of the note, asks you a question
+  if it needs to, then reports. Terminal: `tiroir next`, `take`, `reply`, `report`, and `tiroir note --offer`. Notes you did not
+  offer cannot be taken, guests cannot offer any, and a note rewritten by a guest is no longer offered.
+- **`tiroir mcp`**: the same thing as an MCP server for Claude Code and other agents, with nothing to install.
+- **Threads**: tie two notes together; the thread shows on the wall, the tied notes are listed in the note panel.
+- **Journal**: who did what (you, guests, agents), in the cabinet and with `tiroir log`. It stores ids, never the text of a note.
+- Tokens: 120 writes a minute at most, so an agent stuck in a loop cannot fill the board.
+- Fixed: more than five simultaneous requests with a valid token from one address were refused (401).
+- Fixed: one failed request while the page loaded showed you as a read-only guest until you reloaded.
+- Inside: `server.py` split into `app.py`, `web.py` and `server.py`; the wall and the network code left `app.js`.
+
 ## 1.3.2 (2026-11-04)
 
 - `tiroir note "question" --ask` (and `POST /api/drop {"ask": true}`): an agent with a token asks a question through the API,

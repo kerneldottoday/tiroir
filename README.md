@@ -20,6 +20,10 @@ and any script or agent can add a note by writing a Markdown file in a folder. N
 - **Cabinets**: as many as you like, each with its name on a plate; slide from one to the next with the arrows, the keyboard or a swipe.
 - **The cabinet**: one drawer per project, with animated opening and closing. Drag drawers to reorder them, drop one on the archive box (left) or the bin (right).
 - **Tabs and wall**: sticky notes you place freely, zoom and pan, a mini-map, four states (to do, doing, info, done), search and filters, keyboard shortcuts (`N` new note, `F` fit all, `/` search).
+- **Mail**: what the agents left, one note at a time, sorted from the keyboard: `1`-`9` files it in a drawer, `F` done, `R` answer, `→` later, `Z` undo.
+- **Agents work from your notes**: offer a note, one agent takes it, asks if needed, then reports in the note's conversation. From a terminal or through MCP.
+- **Live**: changes made elsewhere show at once, and two people typing in one note never overwrite each other.
+- **Threads** between notes, and a **journal** of who did what.
 - **Agents ask, you answer**: every `<agents_dir>/<agent>/<note>.md` becomes a note, in the *inbox* drawer or in the drawer its header names. A question waits for your answer, which is written back for the agent.
 - **Checkboxes and links** in notes (`- [ ]` lines, tick them on the card), **Ctrl+K** search across every cabinet, drawer fronts that show questions, new notes and things to do.
 - **Installable** on a phone's home screen.
@@ -72,6 +76,7 @@ tiroir export [-o board.json]          the whole board as JSON
 tiroir --data DIR ...                  use another data folder
 tiroir token add NAME [--role view]    API token for a terminal, a script or an agent (shown once)
 tiroir token list | revoke ID|NAME     see or revoke tokens (immediate)
+tiroir log [-n 40]                     who did what: the last changes
 ```
 
 ## From your terminal
@@ -90,11 +95,12 @@ tiroir note "Deploy tonight?
 A: yes  B: tomorrow" --ask                        # an agent asks; it reads the answer back with show --json
 tiroir answer a1b2c3 "yes, go"                    # the agent reads your answer back
 tiroir done a1b2c3
+tiroir note "Compare the two quotes" --offer        # agents may take this one
 tiroir count                                      # « tiroir 3 ?1 » for a status line (cached 2 min, silent on error)
 ```
 
 The address can come from a command when it changes (a quick tunnel): `tiroir login --url-command "ssh myserver cat url.txt"`.
-Settings: `TIROIR_URL`, `TIROIR_TOKEN`, or `~/.config/tiroir/client.json` (`%APPDATA%	iroir\client.json` on Windows).
+Settings: `TIROIR_URL`, `TIROIR_TOKEN`, or `~/.config/tiroir/client.json` (`%APPDATA%\tiroir\client.json` on Windows).
 A token can create, edit and answer notes, never delete; `--role view` only reads.
 
 ## For agents
@@ -126,6 +132,32 @@ Two quotes: 410 € and 455 €.
 
 When you answer in the note panel, Tiroir writes `<TIROIR_DATA_DIR>/answers/<agent>/<same file name>`
 (`# title`, blank line, your answer). The agent reads it there; nothing else is needed.
+
+### Work on a note you offered
+
+Tick « give to the agents » on a note (or `tiroir note "..." --offer`). With its own token, an agent then runs:
+
+```bash
+tiroir next                                       # what it holds, then what is free (--json for scripts)
+tiroir take a1b2c3                                # nobody else can take it now
+tiroir reply a1b2c3 "Two quotes so far"           # a message in the note's conversation
+tiroir report a1b2c3 "Which one?" --ask           # it needs you: the note becomes a question
+tiroir report a1b2c3 "Ordered, invoice in docs"   # finished: the note is done (--give-back if it cannot do it)
+```
+
+Notes you did not offer cannot be taken. To take one back from a silent agent, set it to « to do ».
+
+### MCP
+
+`tiroir mcp` gives the same abilities as tools, on standard input and output, with the settings of `tiroir login`:
+
+```bash
+claude mcp add tiroir -- tiroir mcp
+```
+
+Tools: `next_tasks`, `take_task`, `report_task`, `reply`, `drop_note`, `ask_user`, `read_note`, `search_notes`, `list_drawers`.
+There is no tool to delete. Text inside notes can come from anyone you share with: an agent should only treat the notes
+returned by `next_tasks` as requests.
 
 ## Expose it
 

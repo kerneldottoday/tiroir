@@ -15,6 +15,7 @@ MAX_AGENT_NOTES = 500
 MAX_FOLDERS = 200
 MAX_PROJECTS = 100
 MAX_CABINETS = 20
+MAX_LINKS = 20         # threads tied to one note
 INBOX_ID = "parrivees"  # drawer of agent notes (historical id, kept for existing data)
 ORPHAN_ID = "pdivers"   # drawer that collects tabs whose drawer no longer exists
 MAIN_CABINET = "cmain"  # first cabinet, created for drawers that have none
@@ -56,8 +57,12 @@ def clean_note(d: dict, base: dict | None = None) -> dict:
         out["tag"] = str(d["tag"])[:24]
     if "answer" in d:  # your answer to an agent question (the « ask » flag itself comes only from the agent file)
         out["answer"] = str(d["answer"])[:4000]
+    if "offer" in d:  # « give it to the agents » (tasks.py)
+        out["offer"] = d["offer"] is True
     if "status" in d and d["status"] in STATUSES:
         out["status"] = d["status"]
+        if out["status"] == "todo":  # back to « to do »: nobody holds it anymore
+            out = {k: v for k, v in out.items() if k not in ("by", "takenAt")}
     for k, lo, hi in (("x", -1_000_000, 1_000_000), ("y", -1_000_000, 1_000_000), ("z", 0, 10**9), ("n", 0, 10**6)):
         if k in d:
             out[k] = to_int(d[k], lo, hi, out.get(k, 0))
@@ -68,6 +73,8 @@ def clean_note(d: dict, base: dict | None = None) -> dict:
     if "folder" in d:
         out["folder"] = _id_or_keep(d["folder"], out.get("folder", ""))
     out.setdefault("folder", "")
+    if base and any(out.get(k, "") != base.get(k, "") for k in ("title", "body")):  # version of the text, see text_conflict
+        out["textAt"] = max(now_ms(), base.get("textAt", 0) + 1)
     return out
 
 
@@ -199,6 +206,45 @@ def migrate_projects(d: dict, names: dict) -> None:
     ensure_inbox(d, names)
 
 
+# ---------- threads between notes ----------
+def link_notes(d: dict, a: str, b: str):
+    """Tie two notes together. The thread is stored once, on `a`; it has no direction for the reader."""
+    if a == b or b not in d["notes"]:
+        return 400, {"error": "cannot tie these notes"}
+    if b in d["notes"][a].get("links", []) or a in d["notes"][b].get("links", []):
+        return None
+    if len(d["notes"][a].get("links", [])) >= MAX_LINKS:
+        return 409, {"error": "too many threads on this note"}
+    d["notes"][a] = {**d["notes"][a], "links": [*d["notes"][a].get("links", []), b]}
+    return None
+
+
+def unlink_notes(d: dict, a: str, b: str) -> None:
+    """Cut the thread between two notes, whichever holds it."""
+    for one, other in ((a, b), (b, a)):
+        note = d["notes"].get(one)
+        if note and other in note.get("links", []):
+            d["notes"][one] = {**note, "links": [x for x in note["links"] if x != other]}
+
+
+def prune_links(d: dict) -> None:
+    """Forget the threads towards notes deleted for good (a note in the trash keeps its threads)."""
+    for nid, note in d["notes"].items():
+        if any(x not in d["notes"] for x in note.get("links", [])):
+            d["notes"][nid] = {**note, "links": [x for x in note["links"] if x in d["notes"]]}
+
+
+def text_conflict(note: dict, data: dict):
+    """The writer says which version of the text it started from (textAt). If the text changed since, nothing is
+    overwritten: the current text is sent back. Without textAt (scripts, older pages) the last one wins."""
+    if "textAt" not in data or data["textAt"] == note.get("textAt", 0):
+        return None
+    limits = {"title": 90, "body": 4000}
+    if all(k not in data or str(data[k])[:n] == note.get(k, "") for k, n in limits.items()):
+        return None
+    return 409, {"error": "conflict", "title": note.get("title", ""), "body": note.get("body", ""), "textAt": note.get("textAt", 0)}
+
+
 # ---------- changes requested through the API: None = done, otherwise (HTTP code, error) ----------
 
 def mutate_note(d: dict, method: str, nid: str, data: dict, purge: bool = False):
@@ -224,7 +270,14 @@ def mutate_note(d: dict, method: str, nid: str, data: dict, purge: bool = False)
     else:
         if note is None:
             return 404, {"error": "missing"}
+        err = text_conflict(note, data)
+        if err:
+            return err
         d["notes"][nid] = clean_note(data, note)
+        if "unlink" in data:
+            unlink_notes(d, nid, str(data["unlink"]))
+        if "link" in data:
+            return link_notes(d, nid, str(data["link"]))
     return None
 
 

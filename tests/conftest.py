@@ -13,8 +13,10 @@ import pytest
 
 from tiroir.auth import Password
 from tiroir.config import Config
-from tiroir.server import make_server
+from tiroir.server import Handler, make_server
 
+# A busy PC can hold a local connection for 15 s (seen with a bare socket): that must not look like a Tiroir bug.
+Handler.timeout = 60
 PASSWORD = "correct horse battery staple"
 SAME = {"Sec-Fetch-Site": "same-origin", "X-Tiroir": "1", "Content-Type": "application/json"}
 
@@ -55,7 +57,7 @@ class Server:
             h["Cookie"] = "tiroir=" + cookie
         req = urllib.request.Request(self.base + path, data=data, method=method, headers={k: v for k, v in h.items() if v is not None})
         try:
-            r = OPENER.open(req, timeout=10)
+            r = OPENER.open(req, timeout=60)
             code, raw, hdrs = r.status, r.read(), r.headers
         except urllib.error.HTTPError as e:
             code, raw, hdrs = e.code, e.read(), e.headers

@@ -1,5 +1,5 @@
-"""Command line. Server side: tiroir [serve] | set-password | logout-all | export | token | version.
-Terminal side (any machine, with a token): tiroir login | note | inbox | show | answer | done | count."""
+"""Command line. Server side: tiroir [serve] | set-password | logout-all | export | token | log | version.
+Terminal side (any machine, with a token): the commands of terminal.py, « tiroir mcp » included."""
 from __future__ import annotations
 
 import argparse
@@ -13,10 +13,12 @@ from pathlib import Path
 from . import __version__
 from .access import Store as AccessStore
 from .auth import Password, PasswordError, first_run_password
+from .client import clean, when
 from .config import Config, from_env
+from .journal import Journal
 from .server import make_server
 from .store import NotesStore, StoreError
-from .terminal import add_client_commands, run_client
+from .terminal import COMMANDS, add_client_commands, run_client, utf8_when_piped
 from .tokens import TokenError, Tokens
 
 
@@ -95,6 +97,20 @@ def token_cmd(cfg: Config, args) -> int:
     return 0
 
 
+def show_log(cfg: Config, limit: int) -> int:
+    """tiroir log: who did what, the last lines of the journal, oldest first."""
+    try:
+        board = NotesStore(cfg.data_dir).read()
+    except StoreError as exc:
+        print(f"tiroir: {exc}", file=sys.stderr)
+        return 1
+    for e in reversed(Journal(cfg.data_dir).read(limit)):
+        item = board.get(e.get("kind", ""), {}).get(e.get("id", ""), {})
+        name = clean(item.get("title") or item.get("name") or "")[:60]
+        print(f"{when(e.get('at'))}  {clean(e.get('who', '')):<14}  {clean(e.get('do', '')):<8}  {clean(e.get('id', ''))[:8]:<8}  {name}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="tiroir", description="A filing cabinet for your sticky notes, on your own server.")
     p.add_argument("--data", help="data folder (default: TIROIR_DATA_DIR or ~/.local/share/tiroir)")
@@ -108,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
     ex = sub.add_parser("export", help="print the whole board as JSON")
     ex.add_argument("-o", "--out", help="write to this file instead of the screen")
     sub.add_parser("version", help="print the version")
+    lo = sub.add_parser("log", help="who did what: the last changes of the board")
+    lo.add_argument("-n", "--lines", type=int, default=40)
     tk = sub.add_parser("token", help="API tokens for terminals and scripts: add <name> | list | revoke <id or name>")
     tk.add_argument("action", choices=("add", "list", "revoke"))
     tk.add_argument("name", nargs="?")
@@ -115,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     tk.add_argument("--quiet", action="store_true", help="print only the token (to pipe it into « tiroir login »)")
     add_client_commands(sub)
     args = p.parse_args(argv)
-    if args.cmd in ("login", "note", "inbox", "show", "answer", "done", "count"):
+    if args.cmd in COMMANDS:
         return run_client(args)
 
     cfg = from_env()
@@ -130,6 +148,9 @@ def main(argv: list[str] | None = None) -> int:
         return token_cmd(cfg, args)
     if args.cmd == "export":
         return export(cfg, args.out)
+    if args.cmd == "log":
+        utf8_when_piped()
+        return show_log(cfg, max(1, args.lines))
     if args.cmd == "version":
         print(__version__)
         return 0

@@ -2,6 +2,7 @@
 import io
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -68,6 +69,13 @@ def test_wrong_tokens_are_rate_limited(server):
     for _ in range(5):
         server.call("GET", "/api/me", headers=_bearer("tir_guess"))
     assert server.call("GET", "/api/me", headers=_bearer(tok)).code == 401  # this address is blocked for a while
+
+
+def test_many_calls_at_once_with_a_good_token(server):
+    head = _bearer(_token(server))
+    with ThreadPoolExecutor(12) as pool:  # agents of one machine share its address: none of them may be refused
+        codes = list(pool.map(lambda _: server.call("GET", "/api/me", headers=head).code, range(24)))
+    assert codes == [200] * 24
 
 
 # ---------- POST /api/drop ----------
