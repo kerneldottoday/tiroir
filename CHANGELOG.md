@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.1
+
+- Mail: the suggested drawer is the one holding the note most like it, or named in the title. The first version leaned towards big drawers.
+
 ## 2.1.0
 
 - **Agent notes keep their whole text**: headings, empty lines and code blocks were dropped, and anything after 4,000 characters was lost
