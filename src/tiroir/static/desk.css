@@ -60,6 +60,11 @@ body.tying #board,body.tying .note{cursor:crosshair}
 .m-hint{outline:var(--line) solid var(--ink);outline-offset:2px;margin-bottom:6px}
 .m-text .hd,.note .hd{font-weight:600}
 .m-text .hd{margin-top:.5em}
+/* gras et code dans les notes ; currentColor : lisible en clair, en sombre et sur une carte sélectionnée */
+.m-text strong,.note .nb strong,.w-txt strong{font-weight:600}
+.m-text code,.note .nb code,.w-txt code,.nl.cd{font-family:ui-monospace,'Cascadia Mono',Consolas,Menlo,monospace;font-size:.92em;background:color-mix(in srgb,currentColor 9%,transparent)}
+.m-text code,.note .nb code,.w-txt code{padding:.05em .3em;border-radius:4px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.nl.cd{padding:0 .6em}
 #cSleep b{background:transparent;color:inherit;border-color:currentColor}
 .m-root.empty .m-acts{display:none}
 .m-root.empty .m-body{grid-template-columns:minmax(0,560px);justify-content:center}

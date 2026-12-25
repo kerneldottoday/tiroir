@@ -14,7 +14,7 @@
   }
   function snippet(body, words) {
     var line = String(body || '').split('\n').find(function (ln) { ln = window.ndsText.fold(ln); return words.some(function (w) { return ln.indexOf(w) >= 0; }); }) || '';
-    return line.replace(/^\s*[-*]\s\[[ xX]\]\s?/, '').slice(0, 90);
+    return window.ndsText.plain(line.replace(/^\s*[-*]\s\[[ xX]\]\s?/, '')).slice(0, 90);
   }
   function build() {
     root = el('div', 'k-root'); root.hidden = true;

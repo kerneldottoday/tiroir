@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.2
+
+- `**bold**`, `` `code` `` and fenced code blocks are shown as such on the cards, in the mail and in the work thread. The saved text
+  keeps its marks, and a check box inside a code block is no longer a check box.
+
 ## 2.1.1
 
 - Mail: the suggested drawer is the one holding the note most like it, or named in the title. The first version leaned towards big drawers.
