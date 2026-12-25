@@ -11,6 +11,7 @@
 - **Search** ignores accents and word order, on the page, in the terminal and for agents.
 - **One copy of the board a day**, the last 14 in `<data>/daily/`. The three rotating backups could all come from the same minute.
 - An agent that says nothing for 24 hours no longer holds the note it took: another one may take it.
+- Fixed: the tabs of a new drawer could land in « misc » when the server received them before the drawer itself.
 - Fixed: past 200 files in the folder of one agent, new ones were ignored. A board too full to take agent notes says so in the server log.
 - `tiroir --version`.
 - Inside: `app.js` split into `board.js`, `saving.js`, `drawers.js`, `hub.js` and `app.js`; older-file upgrades in `migrate.py`;

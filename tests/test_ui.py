@@ -367,3 +367,16 @@ def test_drawers_and_tabs_from_the_page(site):
     expect(row).to_contain_text("quotes")
     row.get_by_role("button", name="Restore").click()
     _until(page, lambda: not _saved(site, "n2").get("deletedAt"))
+
+
+def test_the_tabs_of_a_new_drawer_wait_for_it(site):
+    page = site.open()
+    expect(page.locator("#cMailN")).to_have_text("3")
+    held = []
+    page.route("**/api/projects/*", lambda route: held.append(route))
+    pid = page.evaluate("ndsHub.createProject('attic', 'cmain')")
+    _until(page, lambda: held)
+    page.wait_for_timeout(600)  # time enough for the tabs, if they did not wait
+    assert len(site.board(site.admin)[1]) == 3
+    held[0].continue_()
+    _until(page, lambda: [f["project"] for f in site.board(site.admin)[1].values()].count(pid) == 3)

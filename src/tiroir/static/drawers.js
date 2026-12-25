@@ -8,7 +8,7 @@
   function saveFolder(fid, data) {
     var body = { name: data.name, order: data.order };
     if (data.project !== undefined) body.project = data.project;
-    return B.enqueue(fid, function () { return api(data._new ? 'PUT' : 'PATCH', '/api/folders/' + fid, body); });
+    return B.enqueue(fid, function () { return api(data._new ? 'PUT' : 'PATCH', '/api/folders/' + fid, body); }, data.project);
   }
   /* nouvel intercalaire, dans le tiroir ouvert (ou dans « project » si précisé) */
   function createFolder(name, project) {
@@ -26,7 +26,7 @@
   /* ---------- projets : les tiroirs du meuble (cabinet.js) ---------- */
   var DEFAULT_TABS = [T('général'), 'docs', T('idées')]; B.INBOX = 'parrivees';
   function saveProject(pid, data, isNew) {
-    return B.enqueue(pid, function () { return api(isNew ? 'PUT' : 'PATCH', '/api/projects/' + pid, data); });
+    return B.enqueue(pid, function () { return api(isNew ? 'PUT' : 'PATCH', '/api/projects/' + pid, data); }, data.cabinet && 'c:' + data.cabinet);
   }
   function createProject(name, cabinet) {
     name = B.cleanName(name);

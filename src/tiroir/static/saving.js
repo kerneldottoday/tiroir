@@ -6,9 +6,11 @@
   var net = window.ndsNet;
   var api = window.ndsNet.api;
   var patches = new Map(), timers = new Map(), queues = new Map();
-  function enqueue(id, fn) {
+  /* after : ce qui doit être enregistré avant (le tiroir d'un nouvel intercalaire, le meuble d'un nouveau tiroir) ; sinon le
+     serveur reçoit un intercalaire dont il ne connaît pas le tiroir et le range dans « divers » */
+  function enqueue(id, fn, after) {
     B.busy++;
-    var p = (queues.get(id) || Promise.resolve()).then(function () { return net.insist(fn); }).then(function () { B.online = true; B.setSync(); })
+    var p = Promise.all([queues.get(id), after ? queues.get(after) : null]).then(function () { return net.insist(fn); }).then(function () { B.online = true; B.setSync(); })
       .catch(function (e) { if (e.message !== 'auth') B.toast(T('refusé par le serveur : {m}', { m: e.message })); net.rev = ''; })
       .then(function () { B.busy--; });
     queues.set(id, p);
@@ -84,7 +86,7 @@
     var note = { id: id, title: T('Nouvelle note'), body: '', status: 'todo', tag: '', src: '', x: Math.round(x), y: Math.round(y), z: ++B.maxZ, n: n + 1, createdAt: now, updatedAt: now, links: [], replies: [], ask: false, answer: '', offer: false, by: '', textAt: 0,
                  folder: B.liveFolder(B.cur) ? B.cur : (B.me.folders ? ((B.sortedFolders()[0] || {}).id || '') : '') };
     B.notes.set(id, note);
-    enqueue(id, function () { var d = Object.assign({}, note); delete d.id; return api('PUT', '/api/notes/' + id, d); });
+    enqueue(id, function () { var d = Object.assign({}, note); delete d.id; return api('PUT', '/api/notes/' + id, d); }, note.folder);
     B.renderAll(); B.select(id, false);
     $('fTitle').focus(); $('fTitle').select();
   }
