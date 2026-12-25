@@ -346,7 +346,8 @@ def test_drawers_and_tabs_from_the_page(site):
     pid = page.evaluate("ndsHub.createProject('  attic   room ', 'cmain')")
     _until(page, lambda: site.board(site.admin)[0].get(pid, {}).get("name") == "attic room")
     _until(page, lambda: [f["project"] for f in site.board(site.admin)[1].values()].count(pid) == 3)
-    page.evaluate("p => { ndsHub.renameProject(p, 'attic'); ndsHub.reorderProjects([p, 'pa', 'pb']); ndsHub.archiveProject(p, true); }", pid)
+    page.evaluate("p => { ndsHub.renameProject(p, 'attic'); ndsHub.reorderProjects([p, 'pa', 'pb']); }", pid)
+    page.evaluate("p => ndsHub.archiveProject(p, true)", pid)
     _until(page, lambda: {k: site.board(site.admin)[0][pid].get(k) for k in ("name", "order", "archived")}
            == {"name": "attic", "order": 0, "archived": True})
     page.evaluate("ndsHub.archiveFolder('fb', true); ndsHub.deleteProject('pa')")
