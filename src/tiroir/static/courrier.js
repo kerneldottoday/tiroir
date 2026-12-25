@@ -31,28 +31,6 @@
   }
   function queue() { return (sleeping ? hub.asleep() : hub.mail()).filter(function (n) { return !later.has(n.id); }); }
 
-  /* tiroir suggéré : son nom est dans la note, ou ses notes partagent avec elle des mots que les autres tiroirs n'ont pas */
-  function words(n) {
-    return new Set(window.ndsText.fold(n.title + ' ' + n.body).split(/[^a-z0-9]+/).filter(function (w) { return w.length > 4; }));
-  }
-  function suggest(n) {
-    var list = places(), text = ' ' + window.ndsText.fold(n.title + ' ' + n.body).replace(/[^a-z0-9]+/g, ' ') + ' ', seen = {}, mine = words(n);
-    var bags = list.map(function (d) {
-      var bag = new Set();
-      hub.inDrawer(d.id).forEach(function (o) { if (o.id !== n.id) words(o).forEach(function (w) { if (mine.has(w)) bag.add(w); }); });
-      bag.forEach(function (w) { seen[w] = (seen[w] || 0) + 1; });
-      return bag;
-    });
-    var best = null, top = 0, second = 0;
-    list.forEach(function (d, i) {
-      var name = window.ndsText.fold(d.name).replace(/[^a-z0-9]+/g, ' ').trim(), score = 0;
-      if (name.length > 1 && text.indexOf(' ' + name + ' ') >= 0) score += 8;
-      bags[i].forEach(function (w) { if (seen[w] === 1) score += 1; });
-      if (score > top) { second = top; top = score; best = d; } else if (score > second) second = score;
-    });
-    return top >= 3 && top >= second * 1.5 ? best : null; /* pas sûr = pas de suggestion */
-  }
-
   function build() {
     root = el('div', 'm-root'); root.hidden = true;
     root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', T('Courrier'));
@@ -107,7 +85,7 @@
     ui.ask.hidden = !wait;
     ui.trash.hidden = hub.role() !== 'admin';
     ui.keep.hidden = !sleeping;
-    if (fresh) hint = sleeping ? null : suggest(n);
+    if (fresh) hint = sleeping ? null : window.ndsSuggest(n, places());
     if (fresh) { ui.text.value = ''; ui.card.scrollTop = 0; }
     showDrawers();
     if (fresh && (document.activeElement === ui.text || !root.contains(document.activeElement))) ui.card.focus();

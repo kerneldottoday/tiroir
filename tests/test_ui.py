@@ -278,7 +278,10 @@ def test_static_files_named_in_the_page_are_served(server):
 
 
 def test_enter_files_the_note_in_the_suggested_drawer(site):
-    site.call("PATCH", "/api/notes/a1", site.admin, {"body": "Garlic for the garden, planted in November"})
+    site.call("PATCH", "/api/notes/a1", site.admin, {"body": "Purple cloves, planted in November"})
+    for i in range(6):  # a big drawer does not attract everything
+        site.call("PUT", f"/api/notes/k{i}", site.admin, {"title": f"November worktop {i}", "body": "oak planted sample", "folder": "fa"})
+    site.call("PUT", "/api/notes/g1", site.admin, {"title": "Cloves", "body": "purple garlic", "folder": "fb"})
     page = site.open()
     expect(page.locator("#cMailN")).to_have_text("3")
     page.keyboard.press("c")
