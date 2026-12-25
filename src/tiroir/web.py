@@ -14,7 +14,7 @@ from .store import StoreError
 
 STATIC = Path(__file__).resolve().parent / "static"
 COOKIE = "tiroir"
-MAX_BODY = 20_000
+MAX_BODY = 200_000  # a note of model.MAX_TEXT characters, escaped as JSON
 HEADERS = {
     "Content-Security-Policy": ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
                                 "font-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; "

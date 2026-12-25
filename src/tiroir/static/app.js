@@ -1,179 +1,32 @@
+/* La page : charger le mur, dessiner les cartes, la liste et la fiche, naviguer (meuble -> tiroir -> mur), clavier. */
 (function () {
   'use strict';
-  var STATUS = {
-    todo:  { label: T('À faire'),  order: 0 },
-    doing: { label: T('En cours'), order: 1 },
-    info:  { label: T('Info'),     order: 2 },
-    done:  { label: T('Fait'),     order: 3 }
-  };
+  var B = window.ndsBoard;
+  Object.assign(B, {
+    fmtDate: fmtDate, setSync: setSync, toast: toast, updateCard: updateCard, renderAll: renderAll, renderList: renderList,
+    select: select, syncSel: syncSel, mode: mode, openFolder: openFolder, openProject: openProject, goCabinet: goCabinet,
+    goHome: goHome, logout: logout
+  });
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app'), board = $('board'), world = $('world'), rowsEl = $('rows'), chipsEl = $('chips'), mini = $('mini');
 
-  var notes = new Map(), els = new Map(), folders = new Map(), projects = new Map();
-  var curProject = ''; /* tiroir ouvert (projet) : ses intercalaires sont les dossiers dont folder.project === curProject */
-  var cur = 'all', editingF = null; /* cur : 'all' (tous), 'none' (sans dossier), 'trash' (corbeille) ou id d'un dossier */
-  var me = { role: 'view', folders: null, label: '' }; /* droits de la session (GET /api/me) ; le serveur les impose de toute façon */
-  function isAdmin() { return me.role === 'admin'; }
-  function canWrite() { return me.role === 'admin' || me.role === 'edit'; }
-  var sel = null, filter = 'all', query = '';
-  var readOnly = false, online = false, savedView = false, fitted = false, maxZ = 1;
-  var patches = new Map(), timers = new Map(), queues = new Map();
-
-  var wall = window.ndsWall({
-    board: board, world: world, mini: mini, notes: notes, els: els, visible: visibleNotes,
-    place: function () { return cur; }, selected: function () { return sel; }, readOnly: function () { return readOnly; },
-    topZ: function () { return ++maxZ; },
+  B.wall = window.ndsWall({
+    board: board, world: world, mini: mini, notes: B.notes, els: B.els, visible: B.visibleNotes,
+    place: function () { return B.cur; }, selected: function () { return B.sel; }, readOnly: function () { return B.readOnly; },
+    topZ: function () { return ++B.maxZ; },
     tap: function (id) { if (!window.ndsThreads || !window.ndsThreads.tap(id)) select(id, false); },
-    blank: function () { deselect(); }, create: createNote,
-    moved: function (id, n) { persist(id, { x: n.x, y: n.y, z: n.z }); },
+    blank: function () { deselect(); }, create: B.createNote,
+    moved: function (id, n) { B.persist(id, { x: n.x, y: n.y, z: n.z }); },
     dragged: function () { drawThreads(); }
   });
   function drawThreads() { if (window.ndsThreads) window.ndsThreads.draw(); }
-
-  /* ---------- utilitaires ---------- */
-  function hash(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
-  function num(v, d) { return typeof v === 'number' && isFinite(v) ? v : d; }
-  function str(v, d) { return typeof v === 'string' ? v : d; }
-  function pad(n) { return String(n || 0).padStart(3, '0'); }
   function fmtDate(t) { try { return new Date(t).toLocaleString(window.tiroirLang === 'en' ? 'en-GB' : 'fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
-  function clean(id, d) {
-    var st = STATUS[d.status] ? d.status : 'info';
-    return { id: id, title: str(d.title, ''), body: str(d.body, ''), status: st, tag: str(d.tag, ''),
-             x: num(d.x, 0), y: num(d.y, 0), z: num(d.z, 1), n: num(d.n, 0), createdAt: num(d.createdAt, 0), updatedAt: num(d.updatedAt, 0), src: str(d.src, ''),
-             folder: str(d.folder, ''), deletedAt: num(d.deletedAt, 0), trashedWith: str(d.trashedWith, ''),
-             ask: d.ask === true, answer: str(d.answer, ''),
-             offer: d.offer === true, by: str(d.by, ''), textAt: num(d.textAt, 0),
-             links: Array.isArray(d.links) ? d.links.filter(function (x) { return typeof x === 'string'; }) : [],
-             replies: Array.isArray(d.replies) ? d.replies : [] };
-  }
-  function liveFolder(fid) { var f = folders.get(fid); return !!f && !f.deletedAt; }
-  function folderOf(n) { return liveFolder(n.folder) ? n.folder : ''; }
-  function visible(n) {
-    if (cur === 'trash') return !!n.deletedAt;
-    if (n.deletedAt) return false;
-    return cur === 'all' || (cur === 'none' ? !folderOf(n) : n.folder === cur);
-  }
-  function visibleNotes() { return Array.from(notes.values()).filter(visible); }
-  function folderName(id) { var f = folders.get(id); return f ? f.name : ''; }
-  function curLabel() {
-    if (cur === 'all') return T('Tous les projets');
-    if (cur === 'none') return T('Sans dossier');
-    if (cur === 'trash') return T('Corbeille');
-    var p = projects.get((folders.get(cur) || {}).project);
-    return (p ? p.name + ' / ' : '') + folderName(cur);
-  }
-
-  /* ---------- données (ton serveur : /api/notes, protégé par mot de passe) ---------- */
-  var inited = false, busy = 0, loading = false;
   function setSync() {
     var s = $('sync'), t = $('syncTxt');
-    s.className = online ? 'on' : '';
-    t.textContent = online ? T('En ligne') : (inited ? T('Hors ligne') : T('Connexion'));
+    s.className = B.online ? 'on' : '';
+    t.textContent = B.online ? T('En ligne') : (B.inited ? T('Hors ligne') : T('Connexion'));
   }
   var net = window.ndsNet, api = net.api;
-  function enqueue(id, fn) {
-    busy++;
-    var p = (queues.get(id) || Promise.resolve()).then(function () { return net.insist(fn); }).then(function () { online = true; setSync(); })
-      .catch(function (e) { if (e.message !== 'auth') toast(T('refusé par le serveur : {m}', { m: e.message })); net.rev = ''; })
-      .then(function () { busy--; });
-    queues.set(id, p);
-    return p;
-  }
-  /* version du texte d'où part ce qui est écrit ici (textAt) : si la note a changé ailleurs entre-temps, le serveur
-     refuse au lieu d'écraser, et ta version devient une note à côté */
-  var base = new Map(), splits = new Map(); /* splits : nombre de conflits par note ; un texte écrit avant le dernier est déjà dans la copie */
-  function sendPatch(id, patch) {
-    var texty = patch.title !== undefined || patch.body !== undefined;
-    var split = splits.get(id) || 0;
-    return enqueue(id, function () {
-      if (texty && split !== (splits.get(id) || 0)) { patch = textless(patch); texty = false; }
-      if (!Object.keys(patch).length) return Promise.resolve();
-      return api('PATCH', '/api/notes/' + id, texty ? Object.assign({}, patch, { textAt: base.get(id) || 0 }) : patch).then(function (r) {
-        var n = notes.get(id);
-        if (texty && n && typeof r.textAt === 'number') { n.textAt = r.textAt; base.set(id, r.textAt); }
-      }, function (e) {
-        if (e.status === 409 && e.data && e.data.error === 'conflict') { keepBoth(id, patch, e.data); return; }
-        throw e;
-      });
-    });
-  }
-  function textless(patch) {
-    var rest = Object.assign({}, patch); delete rest.title; delete rest.body;
-    return rest;
-  }
-  function keepBoth(id, patch, other) {
-    var n = notes.get(id); if (!n) return;
-    var mine = { title: n.title, body: n.body }; /* tout ce qui est tapé ici est déjà dans n, même ce qui n'est pas parti */
-    var rest = textless(Object.assign({}, patch, patches.get(id)));
-    splits.set(id, (splits.get(id) || 0) + 1);
-    clearTimeout(timers.get(id)); timers.delete(id); patches.delete(id);
-    n.title = str(other.title, ''); n.body = str(other.body, ''); n.textAt = num(other.textAt, 0); base.set(id, n.textAt);
-    var top = 0; notes.forEach(function (v) { top = Math.max(top, v.n); });
-    var cid = newId('n'), now = Date.now();
-    var copy = Object.assign({}, n, { id: cid, title: (mine.title + ' (2)').slice(0, 90), body: mine.body, x: n.x + 28, y: n.y + 28, z: ++maxZ, n: top + 1,
-      createdAt: now, updatedAt: now, src: '', ask: false, answer: '', offer: false, by: '', links: [], replies: [], textAt: 0 });
-    notes.set(cid, copy); base.set(cid, 0);
-    enqueue(cid, function () { return api('PUT', '/api/notes/' + cid, { title: copy.title, body: copy.body, status: copy.status, folder: copy.folder, tag: copy.tag, x: copy.x, y: copy.y, z: copy.z, n: copy.n, createdAt: now, updatedAt: now }); });
-    if (sel === id) sel = cid; /* tu continues à écrire dans ta version */
-    if (Object.keys(rest).length) sendPatch(id, rest);
-    renderAll(); syncSel(true);
-    toast(T('cette note a changé ailleurs : ta version est à côté'));
-  }
-  function persist(id, patch) {
-    var n = notes.get(id);
-    if (!n) return;
-    if (patch.title !== undefined || patch.body !== undefined || patch.status !== undefined || patch.tag !== undefined) patch.updatedAt = Date.now();
-    Object.keys(patch).forEach(function (k) { n[k] = patch[k]; });
-    updateCard(id); renderList(); wall.draw();
-    sendPatch(id, patch);
-  }
-  function queuePatch(id, patch) {
-    var cur = patches.get(id) || {};
-    Object.keys(patch).forEach(function (k) { cur[k] = patch[k]; });
-    patches.set(id, cur);
-    var n = notes.get(id);
-    if (n) { Object.keys(patch).forEach(function (k) { n[k] = patch[k]; }); updateCard(id); renderList(); }
-    clearTimeout(timers.get(id));
-    timers.set(id, setTimeout(function () { flush(id); }, 600));
-  }
-  function flush(id) {
-    clearTimeout(timers.get(id)); timers.delete(id);
-    var p = patches.get(id); if (!p) return;
-    patches.delete(id); persist(id, p);
-  }
-  function createNote(x, y) {
-    if (!canWrite() || cur === 'trash') return;
-    var n = 0; notes.forEach(function (v) { n = Math.max(n, v.n); });
-    var id = 'n' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
-    var now = Date.now();
-    var note = { id: id, title: T('Nouvelle note'), body: '', status: 'todo', tag: '', src: '', x: Math.round(x), y: Math.round(y), z: ++maxZ, n: n + 1, createdAt: now, updatedAt: now, links: [], replies: [], ask: false, answer: '', offer: false, by: '', textAt: 0,
-                 folder: liveFolder(cur) ? cur : (me.folders ? ((sortedFolders()[0] || {}).id || '') : '') };
-    notes.set(id, note);
-    enqueue(id, function () { var d = Object.assign({}, note); delete d.id; return api('PUT', '/api/notes/' + id, d); });
-    renderAll(); select(id, false);
-    $('fTitle').focus(); $('fTitle').select();
-  }
-  /* supprimer = corbeille (30 jours) avec « Annuler » ; depuis la corbeille = effacement définitif. Admin seulement. */
-  function deleteNote(id) {
-    var n = notes.get(id);
-    if (!n || !isAdmin()) return;
-    flush(id);
-    var purge = !!n.deletedAt;
-    if (purge) notes.delete(id); else n.deletedAt = Date.now();
-    if (sel === id) sel = null;
-    renderAll(); syncSel();
-    enqueue(id, function () { return api('DELETE', '/api/notes/' + id + (purge ? '?purge=1' : '')); });
-    if (purge) toast('Note effacée définitivement');
-    else toast('Note mise à la corbeille', T('Annuler'), function () { restoreNote(id); });
-  }
-  function restoreNote(id) {
-    var n = notes.get(id);
-    if (!n || !isAdmin()) return;
-    n.deletedAt = 0;
-    if (sel === id && !visible(n)) sel = null;
-    renderAll(); syncSel();
-    enqueue(id, function () { return api('PATCH', '/api/notes/' + id, { restore: true }); });
-  }
   var toastT = 0;
   function toast(msg, action, fn) {
     var el = $('toast'); el.textContent = '';
@@ -187,67 +40,67 @@
     clearTimeout(toastT); toastT = setTimeout(function () { el.classList.remove('show'); }, 6000);
   }
   function onNotes(list, flist, plist) {
-    if (busy > 0 || patches.size > 0) return false; /* ce qui est écrit ici part d'abord */
-    if (editingF === null) {
-      folders = new Map();
+    if (B.busy > 0 || B.patches.size > 0) return false; /* ce qui est écrit ici part d'abord */
+    if (B.editingF === null) {
+      B.folders = new Map();
       flist.forEach(function (f) {
-        if (f && typeof f.id === 'string') folders.set(f.id, { id: f.id, name: str(f.name, '?'), order: num(f.order, 0),
-                                                              archived: f.archived === true, deletedAt: num(f.deletedAt, 0),
-                                                              project: str(f.project, ''), trashedWith: str(f.trashedWith, '') });
+        if (f && typeof f.id === 'string') B.folders.set(f.id, { id: f.id, name: B.str(f.name, '?'), order: B.num(f.order, 0),
+                                                              archived: f.archived === true, deletedAt: B.num(f.deletedAt, 0),
+                                                              project: B.str(f.project, ''), trashedWith: B.str(f.trashedWith, '') });
       });
-      projects = new Map();
+      B.projects = new Map();
       plist.forEach(function (p) {
-        if (p && typeof p.id === 'string') projects.set(p.id, { id: p.id, name: str(p.name, '?'), order: num(p.order, 0), archived: p.archived === true,
-                                                                deletedAt: num(p.deletedAt, 0), cabinet: str(p.cabinet, '') });
+        if (p && typeof p.id === 'string') B.projects.set(p.id, { id: p.id, name: B.str(p.name, '?'), order: B.num(p.order, 0), archived: p.archived === true,
+                                                                deletedAt: B.num(p.deletedAt, 0), cabinet: B.str(p.cabinet, '') });
       });
-      if (mode() === 'wall' && cur !== 'all' && cur !== 'none' && cur !== 'trash' && !liveFolder(cur)) goHome();
+      if (mode() === 'wall' && B.cur !== 'all' && B.cur !== 'none' && B.cur !== 'trash' && !B.liveFolder(B.cur)) goHome();
     }
     var seen = new Set();
     list.forEach(function (d) {
       if (!d || typeof d.id !== 'string') return;
       seen.add(d.id);
-      if (wall.dragging() === d.id) return;
-      notes.set(d.id, clean(d.id, d));
-      base.set(d.id, num(d.textAt, 0));
+      if (B.wall.dragging() === d.id) return;
+      B.notes.set(d.id, B.clean(d.id, d));
+      B.base.set(d.id, B.num(d.textAt, 0));
     });
-    Array.from(notes.keys()).forEach(function (id) { if (!seen.has(id)) notes.delete(id); });
-    online = true; maxZ = 1; notes.forEach(function (v) { maxZ = Math.max(maxZ, v.z); });
-    if (sel && (!notes.has(sel) || !visible(notes.get(sel)))) sel = null;
+    Array.from(B.notes.keys()).forEach(function (id) { if (!seen.has(id)) B.notes.delete(id); });
+    B.online = true; B.maxZ = 1; B.notes.forEach(function (v) { B.maxZ = Math.max(B.maxZ, v.z); });
+    if (B.sel && (!B.notes.has(B.sel) || !B.visible(B.notes.get(B.sel)))) B.sel = null;
     renderAll(); syncSel(true);
-    if (!fitted && notes.size) { fitted = true; if (!savedView) wall.fit(false); }
+    if (!B.fitted && B.notes.size) { B.fitted = true; if (!B.savedView) B.wall.fit(false); }
     renderFolders();
     setSync();
     return true;
   }
   function load() {
-    if (loading || wall.dragging()) return Promise.resolve();
-    loading = true;
+    if (B.loading || B.wall.dragging()) return Promise.resolve();
+    B.loading = true;
     return fetch('/api/notes', { credentials: 'same-origin' }).then(function (r) {
       if (r.status === 401) { location.href = '/'; throw new Error('auth'); }
       if (!r.ok) throw new Error('http ' + r.status);
       return r.json();
-    }).then(function (j) { if (window.ndsMeubles) window.ndsMeubles.load(j.cabinets || []); if (onNotes(j.notes || [], j.folders || [], j.projects || [])) net.rev = str(j.rev, ''); })
-      .catch(function () { online = false; setSync(); })
-      .then(function () { loading = false; inited = true; setSync(); });
+    }).then(function (j) { if (window.ndsMeubles) window.ndsMeubles.load(j.cabinets || []); if (onNotes(j.notes || [], j.folders || [], j.projects || [])) net.rev = B.str(j.rev, ''); })
+      .catch(function () { B.online = false; setSync(); })
+      .then(function () { B.loading = false; B.inited = true; setSync(); });
   }
   /* sans réponse on redemande : une demande ratée ne doit pas te faire passer pour un invité */
   function loadMe() {
     return net.insist(function () { return api('GET', '/api/me');
     }).then(function (j) {
-      me = { role: j.role === 'admin' || j.role === 'edit' ? j.role : 'view', folders: Array.isArray(j.folders) ? j.folders : null, label: str(j.label, '') };
+      B.me = { role: j.role === 'admin' || j.role === 'edit' ? j.role : 'view', folders: Array.isArray(j.folders) ? j.folders : null, label: B.str(j.label, '') };
     }).catch(function () {});
   }
   function applyRole() {
-    readOnly = !canWrite();
-    document.body.dataset.role = me.role;
+    B.readOnly = !B.canWrite();
+    document.body.dataset.role = B.me.role;
     var b = $('roleBadge');
-    b.hidden = isAdmin();
-    b.textContent = me.role === 'edit' ? T('Invité · édition') : T('Invité · lecture');
+    b.hidden = B.isAdmin();
+    b.textContent = B.me.role === 'edit' ? T('Invité · édition') : T('Invité · lecture');
   }
-  net.lost = function () { online = false; setSync(); };
+  net.lost = function () { B.online = false; setSync(); };
   function initApi() {
     net.load = load;
-    net.found = function () { if (!online && !busy) { online = true; setSync(); } };
+    net.found = function () { if (!B.online && !B.busy) { B.online = true; setSync(); } };
     load().then(net.live);
     document.addEventListener('visibilitychange', function () { if (document.hidden) net.live(); else load().then(net.live); });
   }
@@ -257,67 +110,67 @@
     var el = document.createElement('div');
     el.className = 'note'; el.dataset.id = id;
     el.innerHTML = '<div class="pin"></div><div class="nh"><span></span><i class="sdot"></i></div><div class="nt"></div><div class="nb"></div>';
-    world.appendChild(el); els.set(id, el);
+    world.appendChild(el); B.els.set(id, el);
     return el;
   }
   function updateCard(id) {
-    var n = notes.get(id); if (!n) return;
-    if (!visible(n)) { var old = els.get(id); if (old) { old.remove(); els.delete(id); } return; }
-    var el = els.get(id) || cardEl(id);
+    var n = B.notes.get(id); if (!n) return;
+    if (!B.visible(n)) { var old = B.els.get(id); if (old) { old.remove(); B.els.delete(id); } return; }
+    var el = B.els.get(id) || cardEl(id);
     el.style.left = n.x + 'px'; el.style.top = n.y + 'px'; el.style.zIndex = n.z;
-    el.style.setProperty('--rot', (((hash(id) % 5) - 2) * 0.5) + 'deg');
-    var fl = folderName(folderOf(n)) || n.tag;
+    el.style.setProperty('--rot', (((B.hash(id) % 5) - 2) * 0.5) + 'deg');
+    var fl = B.folderName(B.folderOf(n)) || n.tag;
     var pg = window.ndsText ? window.ndsText.progress(n.body) : [0, 0];
-    el.children[1].children[0].textContent = pad(n.n) + (fl ? ' · ' + fl : '') + (pg[1] ? ' · ' + pg[0] + '/' + pg[1] : '') + (n.by ? ' · ↳ ' + n.by : n.offer && n.status !== 'done' ? ' · ↳ ' + T('agents') : '');
+    el.children[1].children[0].textContent = B.pad(n.n) + (fl ? ' · ' + fl : '') + (pg[1] ? ' · ' + pg[0] + '/' + pg[1] : '') + (n.by ? ' · ↳ ' + n.by : n.offer && n.status !== 'done' ? ' · ↳ ' + T('agents') : '');
     el.classList.toggle('ask', n.ask && !n.answer); /* question d'un agent qui attend ta réponse */
     el.children[1].children[1].className = 'sdot s-' + n.status;
     el.children[2].textContent = n.title || T('Sans titre');
-    if (window.ndsText) window.ndsText.body(el.children[3], n.body, readOnly || n.deletedAt ? null : function (txt) {
-      persist(id, { body: txt }); if (sel === id) $('fBody').value = txt;
-    });
+    if (window.ndsText) window.ndsText.body(el.children[3], n.body, B.readOnly || n.deletedAt ? null : function (txt) {
+      B.persist(id, { body: txt }); if (B.sel === id) $('fBody').value = txt;
+    }, 40);
     else el.children[3].textContent = n.body;
     el.children[3].style.display = n.body ? '' : 'none';
-    el.classList.toggle('sel', sel === id);
+    el.classList.toggle('sel', B.sel === id);
   }
   function renderAll() {
-    els.forEach(function (el, id) { if (!notes.has(id)) { el.remove(); els.delete(id); } });
-    notes.forEach(function (_, id) { updateCard(id); });
-    $('empty').classList.toggle('hide', els.size > 0);
-    renderList(); wall.draw(); updateCount(); renderFolders(); drawThreads();
+    B.els.forEach(function (el, id) { if (!B.notes.has(id)) { el.remove(); B.els.delete(id); } });
+    B.notes.forEach(function (_, id) { updateCard(id); });
+    $('empty').classList.toggle('hide', B.els.size > 0);
+    renderList(); B.wall.draw(); updateCount(); renderFolders(); drawThreads();
   }
   function updateCount() {
-    var c = { todo: 0, doing: 0, done: 0, info: 0 }, vis = visibleNotes();
+    var c = { todo: 0, doing: 0, done: 0, info: 0 }, vis = B.visibleNotes();
     vis.forEach(function (n) { c[n.status]++; });
-    if (editingF === null) $('where').textContent = curLabel();
+    if (B.editingF === null) $('where').textContent = B.curLabel();
   }
 
   /* ---------- liste ---------- */
   function renderList() {
-    var vis = visibleNotes();
+    var vis = B.visibleNotes();
     var counts = { all: vis.length, todo: 0, doing: 0, info: 0, done: 0 };
     vis.forEach(function (n) { counts[n.status]++; });
     chipsEl.textContent = '';
     ['all', 'todo', 'doing', 'info', 'done'].forEach(function (k) {
       var b = document.createElement('button'); b.type = 'button'; b.className = 'chip';
-      b.setAttribute('aria-pressed', filter === k ? 'true' : 'false');
-      b.textContent = (k === 'all' ? T('Tout') : STATUS[k].label) + ' ' + counts[k];
-      b.addEventListener('click', function () { filter = k; renderList(); });
+      b.setAttribute('aria-pressed', B.filter === k ? 'true' : 'false');
+      b.textContent = (k === 'all' ? T('Tout') : B.STATUS[k].label) + ' ' + counts[k];
+      b.addEventListener('click', function () { B.filter = k; renderList(); });
       chipsEl.appendChild(b);
     });
-    var q = query.trim().toLowerCase();
+    var hit = window.ndsText ? window.ndsText.finder(B.query) : { empty: true };
     var arr = vis.filter(function (n) {
-      if (filter !== 'all' && n.status !== filter) return false;
-      return !q || (n.title + ' ' + n.body + ' ' + n.tag).toLowerCase().indexOf(q) >= 0;
-    }).sort(function (a, b) { return STATUS[a.status].order - STATUS[b.status].order || b.updatedAt - a.updatedAt; });
+      if (B.filter !== 'all' && n.status !== B.filter) return false;
+      return hit.empty || hit(n);
+    }).sort(function (a, b) { return B.STATUS[a.status].order - B.STATUS[b.status].order || b.updatedAt - a.updatedAt; });
     rowsEl.textContent = '';
     arr.forEach(function (n) {
       var b = document.createElement('button'); b.type = 'button'; b.className = 'row';
-      b.setAttribute('aria-current', sel === n.id ? 'true' : 'false');
+      b.setAttribute('aria-current', B.sel === n.id ? 'true' : 'false');
       var mk = document.createElement('span'); mk.className = 'mk'; mk.textContent = '▶';
       var mid = document.createElement('span');
       var t = document.createElement('span'); t.className = 'rt'; t.textContent = (n.ask && !n.answer ? '❓ ' : '') + (n.title || T('Sans titre'));
-      var fl = folderName(folderOf(n)) || n.tag;
-      var s = document.createElement('span'); s.className = 'rs'; s.textContent = pad(n.n) + (fl ? ' · ' + fl : '') + ' · ' + STATUS[n.status].label;
+      var fl = B.folderName(B.folderOf(n)) || n.tag;
+      var s = document.createElement('span'); s.className = 'rs'; s.textContent = B.pad(n.n) + (fl ? ' · ' + fl : '') + ' · ' + B.STATUS[n.status].label;
       mid.appendChild(t); mid.appendChild(s);
       var d = document.createElement('span'); d.className = 'sdot s-' + n.status;
       b.appendChild(mk); b.appendChild(mid); b.appendChild(d);
@@ -329,13 +182,13 @@
 
   /* ---------- sélection et fiche ---------- */
   function select(id, focus) {
-    if (sel && sel !== id) flush(sel);
-    sel = id; syncSel(); renderList();
-    var n = notes.get(id);
-    if (n) { n.z = ++maxZ; persist(id, { z: n.z }); }
-    if (focus) wall.focus(id);
+    if (B.sel && B.sel !== id) B.flush(B.sel);
+    B.sel = id; syncSel(); renderList();
+    var n = B.notes.get(id);
+    if (n) { n.z = ++B.maxZ; B.persist(id, { z: n.z }); }
+    if (focus) B.wall.focus(id);
   }
-  function deselect() { if (sel) flush(sel); sel = null; syncSel(); renderList(); }
+  function deselect() { if (B.sel) B.flush(B.sel); B.sel = null; syncSel(); renderList(); }
   /* un champ où tu écris suit aussi les changements faits ailleurs, sans déplacer le curseur */
   function refill(field, text) {
     if (field.value === text) return;
@@ -344,345 +197,70 @@
     if (focused) field.setSelectionRange(Math.min(a, text.length), Math.min(b, text.length));
   }
   function syncSel(fromSnap) {
-    els.forEach(function (el, id) { el.classList.toggle('sel', id === sel); });
-    app.classList.toggle('has-sel', !!sel);
-    var n = sel && notes.get(sel);
+    B.els.forEach(function (el, id) { el.classList.toggle('sel', id === B.sel); });
+    app.classList.toggle('has-sel', !!B.sel);
+    var n = B.sel && B.notes.get(B.sel);
     if (!n) return;
-    $('fid').textContent = pad(n.n);
+    $('fid').textContent = B.pad(n.n);
     var editing = fromSnap && document.getElementById('fiche').contains(document.activeElement);
     if (!editing) {
-      fillFolderSelect(folderOf(n)); $('fTitle').value = n.title; $('fBody').value = n.body; $('fAnswer').value = n.answer;
-      if (!busy && !patches.has(sel)) base.set(sel, n.textAt);
+      B.fillFolderSelect(B.folderOf(n)); $('fTitle').value = n.title; $('fBody').value = n.body; $('fAnswer').value = n.answer;
+      if (!B.busy && !B.patches.has(B.sel)) B.base.set(B.sel, n.textAt);
     } else { refill($('fTitle'), n.title); refill($('fBody'), n.body); }
     $('fAsk').hidden = !n.ask;
     $('fAnswered').textContent = n.answer ? T('réponse envoyée à {a}', { a: n.tag.toLowerCase() }) : '';
     $('fMeta').textContent = T('Modifiée le {d}', { d: fmtDate(n.updatedAt || n.createdAt) }) + (n.src ? ' · ' + T('Source : {s}', { s: n.src }) : '');
     Array.from($('seg').children).forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.s === n.status ? 'true' : 'false'); });
-    var trash = !!n.deletedAt, ro = readOnly || trash;
+    var trash = !!n.deletedAt, ro = B.readOnly || trash;
     ['fTitle', 'fBody', 'fFolder', 'fAnswer', 'fAnswerBtn'].forEach(function (i) { $(i).disabled = ro; });
     Array.from($('seg').children).forEach(function (b) { b.disabled = ro; });
-    $('fRestore').hidden = !(trash && isAdmin());
+    $('fRestore').hidden = !(trash && B.isAdmin());
     $('fCenter').hidden = trash;
     if (window.ndsWork) window.ndsWork.sync(n, ro);
     resetDel();
   }
   function buildSeg() {
     var seg = $('seg');
-    Object.keys(STATUS).forEach(function (k) {
+    Object.keys(B.STATUS).forEach(function (k) {
       var b = document.createElement('button'); b.type = 'button'; b.dataset.s = k;
       var d = document.createElement('i'); d.className = 'sdot s-' + k;
-      var t = document.createElement('span'); t.textContent = STATUS[k].label;
+      var t = document.createElement('span'); t.textContent = B.STATUS[k].label;
       b.appendChild(d); b.appendChild(t);
-      b.addEventListener('click', function () { var n = sel && notes.get(sel); if (n && !readOnly && !n.deletedAt) { persist(sel, { status: k }); syncSel(); } });
+      b.addEventListener('click', function () { var n = B.sel && B.notes.get(B.sel); if (n && !B.readOnly && !n.deletedAt) { B.persist(B.sel, { status: k }); syncSel(); } });
       seg.appendChild(b);
     });
   }
   var delTimer = 0;
   function resetDel() {
     clearTimeout(delTimer);
-    var b = $('fDel'), n = sel && notes.get(sel);
+    var b = $('fDel'), n = B.sel && B.notes.get(B.sel);
     b.classList.remove('armed'); b.textContent = n && n.deletedAt ? T('Effacer définitivement') : T('Supprimer');
   }
-
-  /* ---------- dossiers : le tiroir d'accueil (home.js) les affiche, le mur en montre un ---------- */
-  /* dossiers vivants (hors corbeille), archivés compris, dans l'ordre du tiroir */
-  function sortedFolders() {
-    return Array.from(folders.values()).filter(function (f) { return !f.deletedAt; })
-      .sort(function (a, b) { return a.order - b.order || a.name.localeCompare(b.name, 'fr'); });
-  }
-  /* intercalaires jetés un par un ; ceux partis avec leur tiroir sont listés avec le tiroir */
-  function trashedFolders() {
-    return Array.from(folders.values()).filter(function (f) { var p = projects.get(f.trashedWith); return f.deletedAt && !(p && p.deletedAt); });
-  }
-  function trashedProjects() { return Array.from(projects.values()).filter(function (p) { return p.deletedAt; }); }
-  function folderCount(fid) {
-    var c = 0;
-    notes.forEach(function (n) {
-      if (fid === 'trash') { if (n.deletedAt) c++; return; }
-      if (!n.deletedAt && (fid === 'all' || (fid === 'none' ? !folderOf(n) : n.folder === fid))) c++;
-    });
-    return c;
-  }
-  var hubCb = null, hubSubs = [];
   function renderFolders() {
-    $('fActs').hidden = !(liveFolder(cur) && isAdmin());
-    renderTrashFolders();
-    if (hubCb) hubCb();
+    $('fActs').hidden = !(B.liveFolder(B.cur) && B.isAdmin());
+    B.renderTrashFolders();
+    if (B.hubCb) B.hubCb();
   }
   function switchFolder(fid) {
-    if (sel) deselect();
-    cur = fid;
+    if (B.sel) deselect();
+    B.cur = fid;
     var sv = null;
     try { sv = JSON.parse(localStorage.getItem('tiroir-view:' + fid) || 'null'); } catch (e) {}
     renderAll();
-    if (!wall.restore(sv)) wall.fit(false);
+    if (!B.wall.restore(sv)) B.wall.fit(false);
   }
-  function saveFolder(fid, data) {
-    var body = { name: data.name, order: data.order };
-    if (data.project !== undefined) body.project = data.project;
-    return enqueue(fid, function () { return api(data._new ? 'PUT' : 'PATCH', '/api/folders/' + fid, body); });
-  }
-  function cleanName(v) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40); }
-  function newId(prefix) { return prefix + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36); }
-  /* nouvel intercalaire, dans le tiroir ouvert (ou dans « project » si précisé) */
-  function createFolder(name, project) {
-    name = cleanName(name);
-    if (!name) return null;
-    var pid = project === undefined ? curProject : project;
-    var order = 0; folders.forEach(function (f) { if (f.project === pid) order = Math.max(order, f.order + 1); });
-    var fid = newId('f');
-    folders.set(fid, { id: fid, name: name, order: order, project: pid });
-    saveFolder(fid, { name: name, order: order, project: pid, _new: true });
-    renderAll();
-    return fid;
-  }
-
-  /* ---------- projets : les tiroirs du meuble (cabinet.js) ---------- */
-  var DEFAULT_TABS = [T('général'), 'docs', T('idées')], INBOX = 'parrivees';
-  function sortedProjects() {
-    return Array.from(projects.values()).filter(function (p) { return !p.deletedAt; })
-      .sort(function (a, b) { return a.order - b.order || a.name.localeCompare(b.name, 'fr'); });
-  }
-  function liveProject(pid) { var p = projects.get(pid); return !!p && !p.deletedAt; }
-  function projectFolders(pid) { return sortedFolders().filter(function (f) { return f.project === pid; }); }
-  function firstTab(pid) { var f = projectFolders(pid).filter(function (x) { return !x.archived; })[0]; return f ? f.id : ''; }
-  function projectCount(pid) {
-    var ids = new Set(projectFolders(pid).map(function (f) { return f.id; }));
-    var c = 0; notes.forEach(function (n) { if (!n.deletedAt && ids.has(n.folder)) c++; });
-    return c;
-  }
-  /* intercalaires dont le tiroir n'existe pas (ou plus) : ils restent visibles dans un tiroir « sans tiroir » */
-  function orphanCount() {
-    return sortedFolders().filter(function (f) { return !liveProject(f.project); }).length;
-  }
-  function saveProject(pid, data, isNew) {
-    return enqueue(pid, function () { return api(isNew ? 'PUT' : 'PATCH', '/api/projects/' + pid, data); });
-  }
-  function createProject(name, cabinet) {
-    name = cleanName(name);
-    if (!name || !isAdmin()) return null;
-    var order = 0; projects.forEach(function (p) { if (p.order < 1e5) order = Math.max(order, p.order + 1); });
-    var pid = newId('p');
-    projects.set(pid, { id: pid, name: name, order: order, cabinet: cabinet || '' });
-    saveProject(pid, { name: name, order: order, cabinet: cabinet || '' }, true);
-    DEFAULT_TABS.forEach(function (t) { createFolder(t, pid); });
-    return pid;
-  }
-  /* nouvel ordre des tiroirs (ids dans l'ordre voulu) : on renumérote et on n'envoie que ce qui change */
-  function reorderProjects(ids) {
-    if (!isAdmin()) return;
-    ids.forEach(function (pid, i) {
-      var p = projects.get(pid);
-      if (!p || p.deletedAt || p.order === i) return;
-      projects.set(pid, Object.assign({}, p, { order: i }));
-      saveProject(pid, { order: i });
-    });
-    if (hubCb) hubCb();
-  }
-  function renameProject(pid, name) {
-    var p = projects.get(pid); name = cleanName(name);
-    if (!p || !name || !isAdmin() || name === p.name) return;
-    projects.set(pid, Object.assign({}, p, { name: name }));
-    saveProject(pid, { name: name });
-    if (hubCb) hubCb();
-  }
-  /* archives : le tiroir quitte le meuble pour l'étagère du dessous (contenu intact) ; silent = sans message (retour par glisser) */
-  function archiveProject(pid, on, silent) {
-    var p = projects.get(pid);
-    if (!p || p.deletedAt || !isAdmin() || pid === INBOX || !!p.archived === on) return;
-    projects.set(pid, Object.assign({}, p, { archived: on }));
-    saveProject(pid, { archived: on });
-    if (hubCb) hubCb();
-    if (!silent) toast(T(on ? 'tiroir « {name} » rangé aux archives' : 'tiroir « {name} » remis dans le meuble', { name: p.name }), T('Annuler'), function () { archiveProject(pid, !on, true); });
-  }
-  /* un tiroir part à la corbeille d'un coup, avec ses intercalaires et leurs notes (restaurables ensemble 30 jours) */
-  function deleteProject(pid) {
-    var p = projects.get(pid);
-    if (!p || p.deletedAt || !isAdmin() || pid === INBOX) return false;
-    var now = Date.now(), gone = new Set();
-    projects.set(pid, Object.assign({}, p, { deletedAt: now }));
-    folders.forEach(function (f) {
-      if (f.project === pid && !f.deletedAt) { gone.add(f.id); folders.set(f.id, Object.assign({}, f, { deletedAt: now, trashedWith: pid })); }
-    });
-    notes.forEach(function (n) { if (gone.has(n.folder) && !n.deletedAt) { n.deletedAt = now; n.trashedWith = n.folder; } });
-    enqueue(pid, function () { return api('DELETE', '/api/projects/' + pid); });
-    renderAll();
-    toast(T('tiroir « {name} » mis à la corbeille', { name: p.name }), T('Annuler'), function () { restoreProject(pid); });
-    return true;
-  }
-  function restoreProject(pid) {
-    var p = projects.get(pid);
-    if (!p || !isAdmin()) return;
-    var back = new Set();
-    projects.set(pid, Object.assign({}, p, { deletedAt: 0 }));
-    folders.forEach(function (f) {
-      if (f.trashedWith === pid) { back.add(f.id); folders.set(f.id, Object.assign({}, f, { deletedAt: 0, trashedWith: '' })); }
-    });
-    notes.forEach(function (n) { if (back.has(n.trashedWith)) { n.deletedAt = 0; n.trashedWith = ''; } });
-    enqueue(pid, function () { return api('PATCH', '/api/projects/' + pid, { restore: true }); });
-    renderAll();
-  }
-  function purgeProject(pid) {
-    var p = projects.get(pid);
-    if (!p || !p.deletedAt || !isAdmin()) return;
-    var gone = new Set();
-    folders.forEach(function (f) { if (f.project === pid && f.deletedAt) gone.add(f.id); });
-    gone.forEach(function (fid) { folders.delete(fid); });
-    Array.from(notes.values()).forEach(function (n) { if (gone.has(n.trashedWith)) notes.delete(n.id); });
-    projects.delete(pid);
-    enqueue(pid, function () { return api('DELETE', '/api/projects/' + pid + '?purge=1'); });
-    renderAll();
-    toast(T('tiroir « {name} » effacé définitivement', { name: p.name }));
-  }
-  function renameCurrent() {
-    var f = folders.get(cur); if (!f) return;
-    var fid = cur, w = $('where');
-    editingF = fid;
-    var inp = document.createElement('input'); inp.type = 'text'; inp.maxLength = 40; inp.value = f.name; inp.className = 'frename';
-    inp.setAttribute('aria-label', T('Nouveau nom du dossier'));
-    w.textContent = ''; w.appendChild(inp); inp.focus(); inp.select();
-    var done = false;
-    function finish(save) {
-      if (done) return; done = true; editingF = null;
-      var v = cleanName(inp.value);
-      if (save && v && v !== f.name) { folders.set(fid, Object.assign({}, f, { name: v })); saveFolder(fid, { name: v, order: f.order }); }
-      renderAll();
-    }
-    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); });
-    inp.addEventListener('blur', function () { finish(true); });
-  }
-  function armDeleteCurrent(btn) {
-    var fid = cur;
-    if (!liveFolder(fid)) return;
-    if (btn.classList.contains('armed')) {
-      btn.classList.remove('armed'); btn.textContent = T('Supprimer');
-      goHome();
-      trashFolder(fid);
-      return;
-    }
-    btn.classList.add('armed'); btn.textContent = T('Sûr ? (corbeille)');
-    setTimeout(function () { btn.classList.remove('armed'); btn.textContent = T('Supprimer'); }, 3000);
-  }
-  /* corbeille d'un dossier entier : il part avec ses notes, restaurables ensemble pendant 30 jours */
-  function trashFolder(fid) {
-    var f = folders.get(fid);
-    if (!f || f.deletedAt || !isAdmin()) return;
-    var now = Date.now();
-    folders.set(fid, Object.assign({}, f, { deletedAt: now }));
-    notes.forEach(function (n) { if (n.folder === fid && !n.deletedAt) { n.deletedAt = now; n.trashedWith = fid; } });
-    enqueue(fid, function () { return api('DELETE', '/api/folders/' + fid); });
-    renderAll();
-    toast(T('« {name} » mis à la corbeille', { name: f.name }), T('Annuler'), function () { restoreFolder(fid); });
-  }
-  function restoreFolder(fid) {
-    var f = folders.get(fid);
-    if (!f || !isAdmin()) return;
-    folders.set(fid, Object.assign({}, f, { deletedAt: 0, trashedWith: '' }));
-    var p = projects.get(f.project);
-    if (p && p.deletedAt) projects.set(p.id, Object.assign({}, p, { deletedAt: 0 })); /* son tiroir revient avec lui */
-    notes.forEach(function (n) { if (n.trashedWith === fid) { n.deletedAt = 0; n.trashedWith = ''; } });
-    enqueue(fid, function () { return api('PATCH', '/api/folders/' + fid, { restore: true }); });
-    renderAll();
-  }
-  function purgeFolder(fid) {
-    var f = folders.get(fid);
-    if (!f || !f.deletedAt || !isAdmin()) return;
-    folders.delete(fid);
-    Array.from(notes.values()).forEach(function (n) { if (n.trashedWith === fid) notes.delete(n.id); });
-    enqueue(fid, function () { return api('DELETE', '/api/folders/' + fid + '?purge=1'); });
-    renderAll();
-    toast(T('« {name} » effacé définitivement', { name: f.name }));
-  }
-  function archiveFolder(fid, on, silent) {
-    var f = folders.get(fid);
-    if (!f || !isAdmin() || f.archived === on) return;
-    folders.set(fid, Object.assign({}, f, { archived: on }));
-    enqueue(fid, function () { return api('PATCH', '/api/folders/' + fid, { archived: on }); });
-    renderAll();
-    if (!silent) toast(T(on ? '« {name} » rangé dans les archives' : '« {name} » sorti des archives', { name: f.name }), T('Annuler'), function () { archiveFolder(fid, !on, true); });
-  }
-  /* déplacer un dossier avant un autre (ou à la fin) : on renumérote l'ordre et on n'envoie que ce qui change */
-  function moveFolder(fid, beforeId) {
-    if (!isAdmin() || !liveFolder(fid) || fid === beforeId) return;
-    var pid = folders.get(fid).project;
-    var list = sortedFolders().filter(function (f) { return f.id !== fid && f.project === pid; });
-    var at = beforeId ? list.findIndex(function (f) { return f.id === beforeId; }) : -1;
-    list.splice(at < 0 ? list.length : at, 0, folders.get(fid));
-    list.forEach(function (f, i) {
-      if (f.order === i) return;
-      folders.set(f.id, Object.assign({}, f, { order: i }));
-      enqueue(f.id, function () { return api('PATCH', '/api/folders/' + f.id, { order: i }); });
-    });
-    renderAll();
-  }
-  /* corbeille : tiroirs entiers puis intercalaires seuls, chacun restaurable ou effaçable (double clic de sécurité) */
-  function trashRow(box, name, restore, purge) {
-    var row = document.createElement('div'); row.className = 'tf-row';
-    var nm = document.createElement('span'); nm.className = 'tf-name'; nm.textContent = name;
-    var rs = document.createElement('button'); rs.type = 'button'; rs.className = 'mini-btn'; rs.textContent = T('Restaurer');
-    rs.addEventListener('click', restore);
-    var del = document.createElement('button'); del.type = 'button'; del.className = 'mini-btn danger'; del.textContent = T('Effacer');
-    del.addEventListener('click', function () {
-      if (del.classList.contains('armed')) { purge(); return; }
-      del.classList.add('armed'); del.textContent = T('Sûr ?');
-      setTimeout(function () { del.classList.remove('armed'); del.textContent = T('Effacer'); }, 3000);
-    });
-    row.appendChild(nm); row.appendChild(rs); row.appendChild(del); box.appendChild(row);
-  }
-  function trashHead(box, text) {
-    var h = document.createElement('div'); h.className = 'lab'; h.textContent = text; box.appendChild(h);
-  }
-  function renderTrashFolders() {
-    var box = $('trashFolders');
-    var show = cur === 'trash' && isAdmin();
-    var plist = show ? trashedProjects() : [], flist = show ? trashedFolders() : [];
-    box.hidden = !plist.length && !flist.length;
-    box.textContent = '';
-    if (plist.length) {
-      trashHead(box, T('Tiroirs dans la corbeille'));
-      plist.forEach(function (p) { trashRow(box, p.name, function () { restoreProject(p.id); }, function () { purgeProject(p.id); }); });
-    }
-    if (flist.length) {
-      trashHead(box, T('Intercalaires dans la corbeille'));
-      flist.forEach(function (f) { trashRow(box, f.name, function () { restoreFolder(f.id); }, function () { purgeFolder(f.id); }); });
-    }
-  }
-  function fillFolderSelect(val) {
-    var s = $('fFolder'); s.textContent = '';
-    if (!me.folders) { var o = document.createElement('option'); o.value = ''; o.textContent = T('Sans dossier'); s.appendChild(o); }
-    /* intercalaires groupés par tiroir : on peut ranger une note dans n'importe quel projet */
-    var groups = sortedProjects().map(function (p) { return { name: p.name, list: projectFolders(p.id) }; });
-    var orphans = sortedFolders().filter(function (f) { return !liveProject(f.project); });
-    if (orphans.length) groups.push({ name: T('sans tiroir'), list: orphans });
-    groups.forEach(function (g) {
-      if (!g.list.length) return;
-      var og = document.createElement('optgroup'); og.label = g.name;
-      g.list.forEach(function (f) { var op = document.createElement('option'); op.value = f.id; op.textContent = f.name; og.appendChild(op); });
-      s.appendChild(og);
-    });
-    s.value = val;
-  }
-
-  /* ---------- navigation : meuble (cabinet) -> tiroir d'un projet (home) -> mur d'un intercalaire (wall),
-     avec l'historique du navigateur : #/ , #/p/<projet> , #/f/<dossier> ---------- */
-  var ORPHANS = '-'; /* tiroir virtuel des intercalaires sans projet connu */
   function mode() { return document.body.dataset.mode || 'cabinet'; }
   function setMode(m) {
-    if (m !== 'wall' && sel) deselect();
+    if (m !== 'wall' && B.sel) deselect();
     document.body.dataset.mode = m;
-    if (m === 'wall') requestAnimationFrame(function () { wall.draw(); });
-    if (hubCb) hubCb();
-  }
-  function projectOf(fid) {
-    var f = folders.get(fid);
-    if (!f) return '';
-    return liveProject(f.project) ? f.project : ORPHANS;
+    if (m === 'wall') requestAnimationFrame(function () { B.wall.draw(); });
+    if (B.hubCb) B.hubCb();
   }
   function route() {
     var m = /^#\/(all|none|trash|f\/([A-Za-z0-9_-]{1,40})|p\/([A-Za-z0-9_-]{1,40}))$/.exec(location.hash);
-    if (!m || (m[1] === 'trash' && !isAdmin())) { curProject = ''; setMode('cabinet'); return; }
-    if (m[3]) { curProject = m[3]; setMode('home'); return; }
-    if (m[2]) curProject = projectOf(m[2]) || curProject;
+    if (!m || (m[1] === 'trash' && !B.isAdmin())) { B.curProject = ''; setMode('cabinet'); return; }
+    if (m[3]) { B.curProject = m[3]; setMode('home'); return; }
+    if (m[2]) B.curProject = B.projectOf(m[2]) || B.curProject;
     setMode('wall');
     switchFolder(m[2] || m[1]);
   }
@@ -695,183 +273,41 @@
   function goCabinet() { go(''); }
   /* « ← » depuis un mur : on revient au tiroir de son projet ; depuis « tout » / « corbeille » : au meuble */
   function goHome() {
-    var pid = liveFolder(cur) ? projectOf(cur) : '';
+    var pid = B.liveFolder(B.cur) ? B.projectOf(B.cur) : '';
     if (pid) openProject(pid); else goCabinet();
   }
   function logout() {
     fetch('/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-Tiroir': '1' } }).then(function () { location.href = '/'; });
   }
   window.addEventListener('popstate', route);
-  function inCurrent(f) { return curProject === ORPHANS ? !liveProject(f.project) : f.project === curProject; }
-  window.ndsHub = {
-    folders: function () {
-      return sortedFolders().filter(inCurrent).map(function (f) { return { id: f.id, name: f.name, count: folderCount(f.id), archived: !!f.archived }; });
-    },
-    projects: function () {
-      var list = sortedProjects().map(function (p) { return { id: p.id, name: p.name, count: projectCount(p.id), tabs: projectFolders(p.id).length, archived: !!p.archived, cabinet: p.cabinet }; });
-      if (orphanCount()) list.push({ id: ORPHANS, name: T('sans tiroir'), count: 0, tabs: orphanCount(), virtual: true });
-      return list;
-    },
-    project: function () {
-      if (curProject === ORPHANS) return { id: ORPHANS, name: T('sans tiroir'), virtual: true };
-      var p = projects.get(curProject);
-      return p && !p.deletedAt ? { id: p.id, name: p.name } : null;
-    },
-    openProject: openProject,
-    cabinet: goCabinet,
-    createProject: createProject,
-    renameProject: renameProject,
-    reorderProjects: reorderProjects,
-    deleteProject: deleteProject,
-    archiveProject: archiveProject,
-    /* meubles (meubles.js) : un tiroir change de meuble ; outils partagés pour enregistrer et prévenir */
-    moveProjectTo: function (pid, cid) {
-      var p = projects.get(pid);
-      if (!p || !isAdmin() || p.cabinet === cid) return;
-      projects.set(pid, Object.assign({}, p, { cabinet: cid }));
-      saveProject(pid, { cabinet: cid });
-      if (hubCb) hubCb();
-    },
-    _save: function (key, method, path, data) { return enqueue(key, function () { return api(method, path, data); }); },
-    _toast: toast,
-    _changed: function () { if (hubCb) hubCb(); },
-    _newId: newId,
-    /* façade d'un tiroir : à faire, questions d'agents en attente, notes arrivées depuis ta dernière visite */
-    stats: function (pid, since) {
-      var ids = new Set(projectFolders(pid).map(function (f) { return f.id; })), r = { todo: 0, ask: 0, fresh: 0 };
-      notes.forEach(function (n) {
-        if (n.deletedAt || !ids.has(n.folder)) return;
-        if (n.status === 'todo') r.todo++;
-        if (n.ask && !n.answer) r.ask++;
-        if (n.src && n.createdAt > (since || 0)) r.fresh++;
-      });
-      return r;
-    },
-    /* recherche partout (Ctrl+K) et ouverture d'une note trouvée */
-    search: function (q) {
-      q = String(q || '').trim().toLowerCase();
-      if (!q) return [];
-      return Array.from(notes.values()).filter(function (n) {
-        return !n.deletedAt && (n.title + ' ' + n.body + ' ' + n.tag).toLowerCase().indexOf(q) >= 0;
-      }).sort(function (a, b) { return b.updatedAt - a.updatedAt; }).slice(0, 30).map(function (n) {
-        var f = folders.get(n.folder), p = f && projects.get(f.project);
-        return { id: n.id, title: n.title || T('Sans titre'), status: n.status, ask: n.ask && !n.answer,
-                 path: (p ? p.name + ' / ' : '') + (f ? f.name : T('Sans dossier')), body: n.body };
-      });
-    },
-    /* partage : tous les intercalaires vivants, classés par tiroir (quel que soit le tiroir ouvert) */
-    allTabs: function () {
-      return sortedProjects().map(function (p) {
-        return { id: p.id, name: p.name, cabinet: p.cabinet, tabs: projectFolders(p.id).map(function (f) { return { id: f.id, name: f.name }; }) };
-      }).filter(function (g) { return g.tabs.length; });
-    },
-    openNote: function (id) {
-      var n = notes.get(id);
-      if (!n) return;
-      openFolder(liveFolder(n.folder) ? n.folder : 'all');
-      setTimeout(function () { select(id, true); }, 60);
-    },
-    /* courrier, fils, travail des agents, journal (courrier.js, threads.js, work.js, journal.js) */
-    canWrite: canWrite,
-    note: function (id) { return notes.get(id); },
-    selected: function () { return sel; },
-    card: function (id) { return els.get(id); },
-    place: function (n) {
-      var f = folders.get(n.folder), p = f && projects.get(f.project);
-      return (p ? p.name + ' / ' : '') + (f ? f.name : T('Sans dossier'));
-    },
-    name: function (kind, id) {
-      var x = kind === 'notes' ? notes.get(id) : kind === 'folders' ? folders.get(id) : kind === 'projects' ? projects.get(id) : null;
-      return x ? x.title || x.name || '' : '';
-    },
-    date: fmtDate,
-    patch: function (id, p) { flush(id); persist(id, p); renderAll(); syncSel(); },
-    trashNote: deleteNote,
-    restoreNote: restoreNote,
-    /* message dans la conversation d'une note : pas de nouvel essai automatique, il pourrait partir deux fois */
-    say: function (id, text) {
-      return api('POST', '/api/notes/' + id + '/reply', { text: text }).then(function (r) {
-        notes.set(id, clean(id, r.note)); renderAll(); syncSel(true);
-      });
-    },
-    tie: function (a, b, on) {
-      var x = notes.get(a), y = notes.get(b); if (!x || !y || a === b) return;
-      x.links = x.links.filter(function (k) { return k !== b; }); y.links = y.links.filter(function (k) { return k !== a; });
-      if (on) x.links = x.links.concat(b);
-      enqueue(a, function () { return api('PATCH', '/api/notes/' + a, on ? { link: b } : { unlink: b }); });
-      renderAll(); syncSel(true);
-    },
-    tied: function (id) {
-      var n = notes.get(id); if (!n) return [];
-      var out = n.links.slice();
-      notes.forEach(function (o) { if (o.links.indexOf(id) >= 0 && out.indexOf(o.id) < 0) out.push(o.id); });
-      return out.filter(function (k) { var o = notes.get(k); return o && !o.deletedAt; });
-    },
-    /* le courrier : questions sans réponse, puis notes des arrivées pas encore faites, les plus anciennes d'abord */
-    mail: function () {
-      var tabs = new Set(projectFolders(INBOX).map(function (f) { return f.id; }));
-      var live = Array.from(notes.values()).filter(function (n) { return !n.deletedAt && n.status !== 'done'; })
-        .sort(function (a, b) { return a.createdAt - b.createdAt; });
-      var asked = live.filter(function (n) { return n.ask && !n.answer; });
-      return asked.concat(live.filter(function (n) { return tabs.has(n.folder) && !(n.ask && !n.answer); }));
-    },
-    drawers: function () {
-      return sortedProjects().filter(function (p) { return p.id !== INBOX && !p.archived && firstTab(p.id); }).map(function (p) { return { id: p.id, name: p.name, cabinet: p.cabinet }; });
-    },
-    file: function (id, pid) {
-      var tab = firstTab(pid); if (!tab) return;
-      var here = folderCount(tab);
-      this.patch(id, { folder: tab, x: 40 + (here % 4) * 270, y: 40 + Math.floor(here / 4) * 230 });
-    },
-    trashFolder: trashFolder,
-    archiveFolder: archiveFolder,
-    moveFolder: moveFolder,
-    total: function () { return folderCount('all'); },
-    trash: function () { return folderCount('trash'); },
-    trashAny: function () { return folderCount('trash') + trashedProjects().length + trashedFolders().length; },
-    role: function () { return me.role; },
-    label: function () { return me.label; },
-    none: function () { return folderCount('none'); },
-    ready: function () { return inited; },
-    mode: mode,
-    open: openFolder,
-    create: function (name) { return createFolder(name, curProject === ORPHANS ? '' : curProject); },
-    logout: logout,
-    /* plusieurs vues écoutent le hub (tiroir, meuble) */
-    subscribe: function (cb) {
-      hubSubs.push(cb);
-      hubCb = function () { hubSubs.forEach(function (f) { f(); }); };
-      cb();
-    }
-  };
 
   /* ---------- commandes ---------- */
-  $('btnNew').addEventListener('click', function () { var p = wall.center(); createNote(p.x - wall.width / 2, p.y - 60); });
+  $('btnNew').addEventListener('click', function () { var p = B.wall.center(); B.createNote(p.x - B.wall.width / 2, p.y - 60); });
   $('btnList').addEventListener('click', function () { $('list').classList.toggle('open'); });
-  $('q').addEventListener('input', function (e) { query = e.target.value; renderList(); });
+  $('q').addEventListener('input', function (e) { B.query = e.target.value; renderList(); });
   $('fClose').addEventListener('click', deselect);
-  $('fCenter').addEventListener('click', function () { if (sel) wall.focus(sel); });
+  $('fCenter').addEventListener('click', function () { if (B.sel) B.wall.focus(B.sel); });
   $('fFolder').addEventListener('change', function (e) {
-    if (!sel) return;
-    var id = sel; flush(id);
-    persist(id, { folder: e.target.value });
-    if (!visible(notes.get(id))) deselect();
+    if (!B.sel) return;
+    var id = B.sel; B.flush(id);
+    B.persist(id, { folder: e.target.value });
+    if (!B.visible(B.notes.get(id))) deselect();
     renderAll();
   });
-  $('fTitle').addEventListener('input', function (e) { if (sel) queuePatch(sel, { title: e.target.value }); });
-  $('fBody').addEventListener('input', function (e) { if (sel) queuePatch(sel, { body: e.target.value }); });
-  ['fTitle', 'fBody'].forEach(function (i) { $(i).addEventListener('blur', function () { if (sel && patches.has(sel)) flush(sel); }); });
-  $('fRestore').addEventListener('click', function () { if (sel) restoreNote(sel); });
+  $('fTitle').addEventListener('input', function (e) { if (B.sel) B.queuePatch(B.sel, { title: e.target.value }); });
+  $('fBody').addEventListener('input', function (e) { if (B.sel) B.queuePatch(B.sel, { body: e.target.value }); });
+  ['fTitle', 'fBody'].forEach(function (i) { $(i).addEventListener('blur', function () { if (B.sel && B.patches.has(B.sel)) B.flush(B.sel); }); });
+  $('fRestore').addEventListener('click', function () { if (B.sel) B.restoreNote(B.sel); });
   /* répondre à la question d'un agent : la réponse est écrite pour lui sur le serveur, la note passe à « fait » */
   $('fAnswerBtn').addEventListener('click', function () {
-    var n = sel && notes.get(sel), v = $('fAnswer').value.trim();
-    if (!n || !v || readOnly) return;
-    flush(sel); persist(sel, { answer: v, status: n.by ? 'doing' : 'done' }); syncSel(); /* un agent au travail continue */
+    var n = B.sel && B.notes.get(B.sel), v = $('fAnswer').value.trim();
+    if (!n || !v || B.readOnly) return;
+    B.flush(B.sel); B.persist(B.sel, { answer: v, status: n.by ? 'doing' : 'done' }); syncSel(); /* un agent au travail continue */
     toast(T('réponse envoyée à {a}', { a: n.tag.toLowerCase() }));
   });
   $('fDel').addEventListener('click', function () {
     var b = $('fDel');
-    if (b.classList.contains('armed')) { if (sel) deleteNote(sel); resetDel(); return; }
+    if (b.classList.contains('armed')) { if (B.sel) B.deleteNote(B.sel); resetDel(); return; }
     b.classList.add('armed'); b.textContent = T('Confirmer ?');
     delTimer = setTimeout(resetDel, 3000);
   });
@@ -880,23 +316,23 @@
     var tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA') { if (e.key === 'Escape') e.target.blur(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === 'f' || e.key === 'F') wall.fit();
+    if (e.key === 'f' || e.key === 'F') B.wall.fit();
     else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); $('btnNew').click(); }
     else if (e.key === 'Escape') { if (window.ndsThreads && window.ndsThreads.cancel()) return; deselect(); $('list').classList.remove('open'); }
     else if (e.key === '/') { e.preventDefault(); $('q').focus(); }
   });
-  window.addEventListener('resize', function () { wall.draw(); });
-  window.addEventListener('beforeunload', function (e) { if (sel) flush(sel); if (busy > 0 && !online) e.preventDefault(); });
-  try { var mq = window.matchMedia('(prefers-color-scheme: dark)'); mq.addEventListener('change', wall.draw); } catch (e) {}
-  try { new MutationObserver(wall.draw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); } catch (e) {}
+  window.addEventListener('resize', function () { B.wall.draw(); });
+  window.addEventListener('beforeunload', function (e) { if (B.sel) B.flush(B.sel); if (B.busy > 0 && !B.online) e.preventDefault(); });
+  try { var mq = window.matchMedia('(prefers-color-scheme: dark)'); mq.addEventListener('change', B.wall.draw); } catch (e) {}
+  try { new MutationObserver(B.wall.draw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); } catch (e) {}
 
   /* ---------- démarrage ---------- */
   buildSeg();
-  try { savedView = wall.restore(JSON.parse(localStorage.getItem('tiroir-view:' + cur) || localStorage.getItem('tiroir-view') || 'null')); } catch (e) {}
-  wall.apply(); renderAll(); setSync();
+  try { B.savedView = B.wall.restore(JSON.parse(localStorage.getItem('tiroir-view:' + B.cur) || localStorage.getItem('tiroir-view') || 'null')); } catch (e) {}
+  B.wall.apply(); renderAll(); setSync();
   $('btnOut').addEventListener('click', logout);
   $('btnHome').addEventListener('click', goHome);
-  $('fRen').addEventListener('click', renameCurrent);
-  $('fDelF').addEventListener('click', function (e) { armDeleteCurrent(e.currentTarget); });
+  $('fRen').addEventListener('click', B.renameCurrent);
+  $('fDelF').addEventListener('click', function (e) { B.armDeleteCurrent(e.currentTarget); });
   loadMe().then(function () { applyRole(); route(); initApi(); });
 })();

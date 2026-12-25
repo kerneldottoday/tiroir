@@ -275,3 +275,108 @@ def test_static_files_named_in_the_page_are_served(server):
     admin = server.login()
     names = re.findall(r'/static/([\w.-]+)', (Path(__file__).parents[1] / "src/tiroir/static/index.html").read_text(encoding="utf-8"))
     assert len(names) > 15 and {n: server.call("GET", "/static/" + n, admin).code for n in names} == dict.fromkeys(names, 200)
+
+
+def test_enter_files_the_note_in_the_suggested_drawer(site):
+    site.call("PATCH", "/api/notes/a1", site.admin, {"body": "Garlic for the garden, planted in November"})
+    page = site.open()
+    expect(page.locator("#cMailN")).to_have_text("3")
+    page.keyboard.press("c")
+    card = page.locator(".m-card")
+    expect(card).to_contain_text("Which supplier?")
+    expect(page.locator(".m-hint")).to_have_count(0)  # nothing sure: no suggestion
+    page.keyboard.press("ArrowRight")
+    expect(card).to_contain_text("Garlic prices")
+    expect(page.locator(".m-hint")).to_contain_text("garden")
+    page.keyboard.press("Enter")
+    expect(card).to_contain_text("Old report")
+    _until(page, lambda: _saved(site, "a1")["folder"] == "fb")
+
+
+def test_the_tenth_drawer_has_a_key(site):
+    for i in range(3, 11):
+        site.call("PUT", f"/api/projects/p{i}", site.admin, {"name": f"drawer {i}", "order": i, "cabinet": "cmain"})
+        site.call("PUT", f"/api/folders/f{i}", site.admin, {"name": "general", "project": f"p{i}"})
+    page = site.open()
+    expect(page.locator("#cMailN")).to_have_text("3")
+    page.keyboard.press("c")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".m-card")).to_contain_text("Garlic prices")
+    page.keyboard.press("Digit0")
+    _until(page, lambda: _saved(site, "a1")["folder"] == "f10")
+
+
+def test_dormant_notes_are_reviewed_in_the_same_screen(site):
+    page = site.open()
+    expect(page.locator("#cSleepN")).to_have_text("1")  # the electrician; info notes and mail do not count
+    page.keyboard.press("d")
+    card = page.locator(".m-card")
+    expect(card).to_contain_text("Electrician")
+    expect(card).to_contain_text("no change for")
+    page.keyboard.press("g")
+    expect(card).to_contain_text("nothing is dormant")
+    _until(page, lambda: _saved(site, "n2")["updatedAt"] > 10**12)
+    assert _saved(site, "n2")["status"] == "todo"
+    page.keyboard.press("z")
+    expect(card).to_contain_text("Electrician")
+    page.keyboard.press("f")
+    _until(page, lambda: _saved(site, "n2")["status"] == "done")
+    page.keyboard.press("z")
+    expect(card).to_contain_text("Electrician")  # undo puts it back to sleep, not to « changed today »
+    page.keyboard.press("Digit2")
+    _until(page, lambda: _saved(site, "n2")["folder"] == "fb")
+    page.keyboard.press("Escape")
+    expect(page.locator("#cSleep")).to_be_hidden()
+
+
+def test_search_finds_words_without_accents_in_any_order(site):
+    site.call("PATCH", "/api/notes/n2", site.admin, {"title": "Réseau électrique", "body": "Câble du dépôt"})
+    page = site.open("/#/f/fa")
+    expect(page.locator(".note[data-id=n2] .nt")).to_have_text("Réseau électrique")
+    page.locator("#q").fill("cable reseau")
+    expect(page.locator("#rows .row")).to_have_count(1)
+    page.keyboard.press("Control+k")
+    page.locator(".k-in").fill("depot reseau")
+    expect(page.locator(".k-row")).to_contain_text("Câble du dépôt")
+
+
+def test_drawers_and_tabs_from_the_page(site):
+    page = site.open()
+    expect(page.locator("#cMailN")).to_have_text("3")
+    pid = page.evaluate("ndsHub.createProject('  attic   room ', 'cmain')")
+    _until(page, lambda: site.board(site.admin)[0].get(pid, {}).get("name") == "attic room")
+    _until(page, lambda: [f["project"] for f in site.board(site.admin)[1].values()].count(pid) == 3)
+    page.evaluate("p => { ndsHub.renameProject(p, 'attic'); ndsHub.reorderProjects([p, 'pa', 'pb']); }", pid)
+    page.evaluate("p => ndsHub.archiveProject(p, true)", pid)
+    _until(page, lambda: {k: site.board(site.admin)[0][pid].get(k) for k in ("name", "order", "archived")}
+           == {"name": "attic", "order": 0, "archived": True})
+    page.evaluate("ndsHub.archiveFolder('fb', true); ndsHub.deleteProject('pa')")
+    _until(page, lambda: _saved(site, "n1").get("trashedWith") == "fa" and site.board(site.admin)[1]["fb"].get("archived"))
+    page.locator("#toast button").click()  # undo
+    _until(page, lambda: not _saved(site, "n1").get("deletedAt"))
+    page.evaluate("ndsHub.open('fa')")
+    page.locator("#fRen").click()
+    page.keyboard.type("quotes")
+    page.keyboard.press("Enter")
+    _until(page, lambda: site.board(site.admin)[1]["fa"]["name"] == "quotes")
+    page.locator("#fDelF").click()
+    page.locator("#fDelF").click()
+    _until(page, lambda: bool(site.board(site.admin)[1]["fa"].get("deletedAt")))
+    page.goto(site.base + "/#/trash")
+    row = page.locator(".tf-row")
+    expect(row).to_contain_text("quotes")
+    row.get_by_role("button", name="Restore").click()
+    _until(page, lambda: not _saved(site, "n2").get("deletedAt"))
+
+
+def test_the_tabs_of_a_new_drawer_wait_for_it(site):
+    page = site.open()
+    expect(page.locator("#cMailN")).to_have_text("3")
+    held = []
+    page.route("**/api/projects/*", lambda route: held.append(route))
+    pid = page.evaluate("ndsHub.createProject('attic', 'cmain')")
+    _until(page, lambda: held)
+    page.wait_for_timeout(600)  # time enough for the tabs, if they did not wait
+    assert len(site.board(site.admin)[1]) == 3
+    held[0].continue_()
+    _until(page, lambda: [f["project"] for f in site.board(site.admin)[1].values()].count(pid) == 3)

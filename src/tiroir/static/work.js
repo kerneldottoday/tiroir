@@ -39,13 +39,19 @@
       box.appendChild(row);
     });
   }
+  /* même règle que le serveur (tasks.py) : pris, mais plus un mot depuis un jour, et ce n'est pas toi qu'il attend */
+  function silent(n) {
+    if (n.status !== 'doing' || !n.by || (n.ask && !n.answer)) return false;
+    var last = n.replies.reduce(function (m, r) { return Math.max(m, r.at || 0); }, n.takenAt);
+    return Date.now() - last > 86400000;
+  }
   function sync(n, ro) {
     if (cur !== n.id) $('wText').value = '';
     cur = n.id;
     talk(n); ties(n, ro);
     $('wTalk').hidden = !(n.replies.length || n.by || n.offer || n.ask);
     $('wOffer').checked = n.offer; $('wOffer').disabled = ro || hub.role() !== 'admin';
-    $('wOfferTxt').textContent = !n.by ? T('confier aux agents') : T(n.status === 'done' ? 'confiée aux agents, faite par {a}' : 'confiée aux agents, prise par {a}', { a: n.by });
+    $('wOfferTxt').textContent = !n.by ? T('confier aux agents') : T(n.status === 'done' ? 'confiée aux agents, faite par {a}' : silent(n) ? 'confiée aux agents : {a} ne répond plus, un autre peut la prendre' : 'confiée aux agents, prise par {a}', { a: n.by });
     ['wText', 'wSend', 'wTie'].forEach(function (i) { $(i).disabled = ro; });
   }
   function send() {

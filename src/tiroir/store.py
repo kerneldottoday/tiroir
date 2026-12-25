@@ -2,6 +2,7 @@
 
 An unreadable file is NEVER treated as an empty board (the next write would erase everything):
 it is set aside, the newest valid backup is restored, and without one every read and write is refused.
+The three backups follow every write, so one busy minute replaces them all: daily/ also keeps one copy a day.
 """
 from __future__ import annotations
 
@@ -9,11 +10,13 @@ import hashlib
 import json
 import os
 import secrets
+import sys
 import threading
 import time
 from pathlib import Path
 
 BACKUPS = 3
+DAYS = 14  # daily copies kept
 
 
 class StoreError(Exception):
@@ -105,10 +108,26 @@ class NotesStore:
         """Before each write: valid notes.json -> .bak1 -> .bak2 -> .bak3 (the oldest is overwritten)."""
         if parse_store(self.path) is None:
             return  # never push a damaged file into the backups
+        self._keep_day()
         for i in range(BACKUPS, 1, -1):
             if self.backup_path(i - 1).exists():
                 os.replace(self.backup_path(i - 1), self.backup_path(i))
         write_file(self.backup_path(1), self.path.read_text(encoding="utf-8"))
+
+    def _keep_day(self) -> None:
+        """First write of the day: daily/notes-<date>.json holds the board as it was before it. A copy that fails
+        (full disk) never blocks the write itself."""
+        folder = self.dir / "daily"
+        today = folder / f"notes-{time.strftime('%Y-%m-%d')}.json"
+        if today.exists():
+            return
+        try:
+            folder.mkdir(mode=0o700, exist_ok=True)
+            write_file(today, self.path.read_text(encoding="utf-8"))
+            for old in sorted(folder.glob("notes-????-??-??.json"))[:-DAYS]:
+                old.unlink()
+        except OSError as exc:
+            print(f"tiroir: daily copy not written ({exc})", file=sys.stderr, flush=True)
 
     def _recover(self) -> dict:
         """Unreadable notes.json: keep a copy (notes.corrupt-<date>.json), then restore the newest valid backup."""
@@ -118,10 +137,11 @@ class NotesStore:
             os.chmod(keep, 0o600)
         except OSError:
             pass
-        for i in range(1, BACKUPS + 1):
-            d = parse_store(self.backup_path(i))
+        days = sorted((self.dir / "daily").glob("notes-????-??-??.json"), reverse=True)
+        for path in [*(self.backup_path(i) for i in range(1, BACKUPS + 1)), *days]:
+            d = parse_store(path)
             if d is not None:
-                print(f"tiroir: notes.json unreadable, kept as {keep.name}; restored from {self.backup_path(i).name}", flush=True)
+                print(f"tiroir: notes.json unreadable, kept as {keep.name}; restored from {path.name}", flush=True)
                 write_file(self.path, json.dumps(d, ensure_ascii=False))
                 return d
         raise StoreError("notes.json unreadable and no valid backup")

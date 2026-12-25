@@ -28,7 +28,8 @@ L'interface suit la langue du navigateur.
 - **Plusieurs meubles** : autant que tu veux, chacun avec son nom sur une plaque ; on passe de l'un à l'autre avec les flèches, le clavier ou en glissant du doigt.
 - **Le meuble** : un tiroir par projet, qui s'ouvre et se referme en animation. On glisse un tiroir pour le ranger, le poser sur les archives (à gauche) ou la corbeille (à droite).
 - **Les intercalaires et le mur** : post-it posés librement, zoom, mini-carte, quatre états, recherche, raccourcis (`N`, `F`, `/`).
-- **Le courrier** : ce que les agents ont laissé, une note à la fois, trié au clavier : `1` à `9` range dans un tiroir, `F` fait, `R` répondre, `→` plus tard, `Z` annuler.
+- **Le courrier** : ce que les agents ont laissé, une note à la fois, trié au clavier : `1` à `9` range dans un tiroir, `Entrée` dans celui qui est suggéré, `F` fait, `R` répondre, `→` plus tard, `Z` annuler.
+- **Les dormantes** : ce qui est à faire et que rien n'a touché depuis 30 jours revient une note à la fois, à finir, garder ou jeter (`D`).
 - **Les agents travaillent depuis tes notes** : tu confies une note, un seul agent la prend, te questionne au besoin, puis rend compte dans la conversation de la note. Depuis un terminal ou par MCP.
 - **En direct** : un changement fait ailleurs s'affiche aussitôt, et deux personnes qui écrivent dans la même note gardent chacune leur texte.
 - **Des fils** entre les notes, et un **journal** de qui a fait quoi.
@@ -37,7 +38,7 @@ L'interface suit la langue du navigateur.
 - **Installable** sur l'écran d'accueil du téléphone.
 - **Le partage** : liens d'invitation en lecture ou en édition, sur tout, sur un meuble (avec ses futurs tiroirs) ou sur certains intercalaires, révocables d'un clic. Seul l'admin supprime.
 - **Corbeille de 30 jours** pour les notes, les intercalaires et les tiroirs entiers, avec « Annuler ».
-- **Des données à l'abri** : écriture atomique avec `fsync`, trois sauvegardes tournantes, et un fichier abîmé n'est jamais pris pour un mur vide.
+- **Des données à l'abri** : écriture atomique avec `fsync`, trois sauvegardes tournantes, une copie par jour pendant deux semaines, et un fichier abîmé n'est jamais pris pour un mur vide.
 
 ## Réglages, ligne de commande, sécurité
 

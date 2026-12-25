@@ -14,12 +14,14 @@ import os
 import re
 import subprocess
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from pathlib import Path
 
 from . import __version__
+from .tasks import silent
 
 INBOX_ID = "parrivees"
 URL_RE = re.compile(r"^(https?)://([A-Za-z0-9.-]+)(:\d{1,5})?/?$")
@@ -162,15 +164,21 @@ def tasks(board: dict, me: str) -> tuple[list[dict], list[dict]]:
     """(notes `me` is working on, notes offered to agents and free to take), oldest first."""
     live = sorted((n for n in board.get("notes", []) if not n.get("deletedAt")), key=lambda n: n.get("createdAt", 0))
     mine = [n for n in live if me and n.get("by") == me and n.get("status") == "doing"]
-    free = [n for n in live if n.get("offer") and not n.get("by") and n.get("status") in ("todo", "info")]
+    free = [n for n in live if n.get("offer") and n not in mine
+            and ((not n.get("by") and n.get("status") in ("todo", "info")) or silent(n))]
     return mine, free
+
+
+def fold(text) -> str:
+    """Lower case without accents: « Réseau » and « reseau » are the same word when you search."""
+    return "".join(c for c in unicodedata.normalize("NFD", str(text or "").lower()) if not unicodedata.combining(c))
 
 
 def search(board: dict, words: str) -> list[dict]:
     """Live notes holding every word (title, text, tag), the most recent first, 30 at most."""
-    want = words.lower().split()
+    want = fold(words).split()
     hits = [n for n in board.get("notes", []) if want and not n.get("deletedAt")
-            and all(w in f"{n.get('title', '')} {n.get('body', '')} {n.get('tag', '')}".lower() for w in want)]
+            and all(w in fold(f"{n.get('title', '')} {n.get('body', '')} {n.get('tag', '')}") for w in want)]
     return sorted(hits, key=lambda n: -n.get("updatedAt", 0))[:30]
 
 

@@ -14,6 +14,7 @@ from .model import STATUSES, now_ms
 
 MAX_REPLIES = 100
 MAX_REPLY = 2000
+SILENT_AFTER = 24 * 3600 * 1000  # an agent that says nothing for a day no longer holds its note (ms)
 
 Result = tuple[dict | None, tuple[int, dict] | None]
 
@@ -36,14 +37,23 @@ def _checked(note: dict, text: object) -> tuple[str, tuple[int, dict] | None]:
     return clean, None
 
 
+def silent(note: dict, now: int | None = None) -> bool:
+    """Taken, but its agent has said nothing for a day: another one may take it. Waiting for your answer is not silence."""
+    if note.get("status") != "doing" or not note.get("by") or (note.get("ask") and not str(note.get("answer", "")).strip()):
+        return False
+    last = max([note.get("takenAt", 0), *(r.get("at", 0) for r in note.get("replies", []))])
+    return (now_ms() if now is None else now) - last > SILENT_AFTER
+
+
 def take(note: dict, who: str) -> Result:
-    """`who` starts working on an offered note. Taking it again is harmless; two agents never get the same one."""
+    """`who` starts working on an offered note. Taking it again is harmless; two agents never get the same one,
+    unless the first went silent."""
     holder = note.get("by", "")
     if note.get("status") == "doing" and holder == who:
         return note, None
     if not note.get("offer"):
         return _refuse(409, "not offered to agents")
-    if note.get("status") == "doing":
+    if note.get("status") == "doing" and not silent(note):
         return _refuse(409, f"already taken by {holder}" if holder else "already in progress")
     if note.get("status") == "done":
         return _refuse(409, "already done")

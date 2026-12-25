@@ -31,16 +31,20 @@
     return [done, total];
   }
 
-  /* remplit `box` avec le texte ; onChange(nouveauTexte) quand une case est cochée (null = lecture seule) */
-  function body(box, text, onChange) {
+  var HEAD = /^\s{0,3}#{1,6}\s+(?=\S)/;
+
+  /* remplit `box` avec le texte ; onChange(nouveauTexte) quand une case est cochée (null = lecture seule) ;
+     max = lignes affichées (une carte du mur n'en montre que le début, inutile d'en construire mille) */
+  function body(box, text, onChange, max) {
     box.textContent = '';
     var lines = String(text || '').split('\n');
-    lines.forEach(function (ln, i) {
+    lines.slice(0, max || lines.length).forEach(function (ln, i) {
       var m = CHECK.exec(ln);
       var row = document.createElement('div');
       if (!m) {
-        row.className = 'nl';
-        linkify(row, ln || ' ');
+        var head = HEAD.test(ln);
+        row.className = head ? 'nl hd' : 'nl';
+        linkify(row, (head ? ln.replace(HEAD, '') : ln) || ' ');
         box.appendChild(row);
         return;
       }
@@ -80,5 +84,13 @@
     });
   });
 
-  window.ndsText = { body: body, progress: progress };
+  /* « Réseau » et « reseau » se valent ; une note répond si elle contient tous les mots, dans n'importe quel ordre */
+  function fold(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  function finder(q) {
+    var want = fold(q).split(/\s+/).filter(Boolean);
+    var f = function (n) { var all = fold(n.title + ' ' + n.body + ' ' + n.tag); return want.every(function (w) { return all.indexOf(w) >= 0; }); };
+    f.empty = !want.length; f.words = want;
+    return f;
+  }
+  window.ndsText = { fold: fold, finder: finder, body: body, progress: progress };
 })();

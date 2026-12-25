@@ -12,8 +12,8 @@
     if (text !== undefined) e.textContent = text;
     return e;
   }
-  function snippet(body, q) {
-    var line = String(body || '').split('\n').find(function (ln) { return ln.toLowerCase().indexOf(q) >= 0; }) || '';
+  function snippet(body, words) {
+    var line = String(body || '').split('\n').find(function (ln) { ln = window.ndsText.fold(ln); return words.some(function (w) { return ln.indexOf(w) >= 0; }); }) || '';
     return line.replace(/^\s*[-*]\s\[[ xX]\]\s?/, '').slice(0, 90);
   }
   function build() {
@@ -37,7 +37,7 @@
     });
   }
   function run() {
-    var q = input.value.trim().toLowerCase();
+    var q = input.value.trim(), words = window.ndsText.finder(q).words;
     results = hub.search(q); pick = 0;
     list.textContent = '';
     if (q && !results.length) list.appendChild(el('div', 'k-empty', T('Aucun résultat')));
@@ -46,7 +46,7 @@
       var dot = el('i', 'sdot s-' + r.status);
       var mid = el('span', 'k-mid');
       mid.appendChild(el('span', 'k-t', (r.ask ? '❓ ' : '') + r.title));
-      var sn = snippet(r.body, q);
+      var sn = snippet(r.body, words);
       mid.appendChild(el('span', 'k-p', r.path + (sn ? ' · ' + sn : '')));
       b.appendChild(dot); b.appendChild(mid);
       b.addEventListener('click', function () { choose(i); });

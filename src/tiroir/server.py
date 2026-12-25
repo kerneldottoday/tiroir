@@ -21,8 +21,8 @@ from .web import STATIC, WebHandler
 FONTS = {f"inter-{v}{w}.woff2" for v in ("", "ext-") for w in (400, 500, 600)}
 APP_FILES = {"manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"}  # installable app (PWA)
 PUBLIC_STATIC = {"app.css", "home.css", "cabinet.css", "desk.css", "login.css", "theme.js", "i18n.js"} | FONTS | APP_FILES
-AUTH_STATIC = {"app.js", "home.js", "cabinet.js", "meubles.js", "partage.js", "notetext.js", "search.js", "net.js",
-               "wall.js", "courrier.js", "threads.js", "work.js", "journal.js"}
+AUTH_STATIC = {"board.js", "saving.js", "drawers.js", "app.js", "hub.js", "home.js", "cabinet.js", "meubles.js", "partage.js",
+               "notetext.js", "search.js", "net.js", "wall.js", "courrier.js", "threads.js", "work.js", "journal.js"}
 CTYPES = {".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8",
           ".webmanifest": "application/manifest+json", ".png": "image/png"}
 KINDS = ("notes", "folders", "projects", "cabinets", "invites")
@@ -212,10 +212,11 @@ class Handler(WebHandler):
             self.json(403, {"error": access.NO_OFFER})
             return
         tag = ctx["label"] if ctx.get("token") else "terminal"
+        text = str(data.get("text", ""))[:model.MAX_TITLE + model.MAX_TEXT]
         with self.app.store.lock:
             d = self.app.store.read()
             try:
-                nid, note = agents.drop_note(d, str(data.get("text", ""))[:4000], str(data.get("project", ""))[:40],
+                nid, note = agents.drop_note(d, text, str(data.get("project", ""))[:40],
                                              str(data.get("status", ""))[:12], tag, self.app.names,
                                              ask=data.get("ask") is True, offer=data.get("offer") is True)
             except agents.DropError as exc:

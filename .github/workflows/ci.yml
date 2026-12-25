@@ -18,8 +18,21 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -e ".[dev]" pytest-cov
       - run: ruff check src tests
-      - run: pytest -q --cov=tiroir --cov-fail-under=80
+      - run: mypy src
+      - run: pytest -q --ignore=tests/test_ui.py --cov=tiroir --cov-fail-under=80
       - run: for f in src/tiroir/static/*.js; do node --check "$f"; done
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - run: python -m playwright install --with-deps --only-shell chromium
+      - run: pytest -q tests/test_ui.py -rs | tee ui.log
+        shell: bash  # with pipefail
+      - run: "! grep -q skipped ui.log"  # without a browser these tests are skipped: that must not look like a success
   docker:
     runs-on: ubuntu-latest
     steps:

@@ -41,7 +41,7 @@ def test_long_agent_note_is_kept_whole(make, tmp_path):
     admin = s.login()
     notes = _wait_for(s, admin, lambda b: any(n.get("src") for n in b[2].values()))[2]
     body = next(n for n in notes.values() if n.get("src"))["body"]
-    assert len(body) == 4000 and "line 079" in body  # 50 characters a line; was cut at 700 (line 013) before 1.3.1
+    assert body == "\n".join(lines)  # was cut at 4 000 characters before 2.1
 
 
 def test_agent_note_is_imported_once(make, tmp_path):

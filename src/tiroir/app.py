@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import time
 
-from . import access, agents, model, tokens
+from . import access, agents, migrate, model, tokens
 from .auth import Attempts, Pace, Password
 from .config import Config
 from .journal import Journal
@@ -56,6 +57,7 @@ class App:
         self.waiters = Waiters()
         self.import_lock = threading.Lock()
         self.last_import = 0.0
+        self.told_full = False
 
     def migrate(self) -> None:
         """One-time upgrades of older files, then tabs without a drawer go to the misc drawer."""
@@ -66,10 +68,14 @@ class App:
             d = self.store.read()
             changed = False
             if "folders" not in raw:
-                model.migrate_folders(d, self.names)
+                migrate.migrate_folders(d, self.names)
                 changed = True
             if "projects" not in raw:
-                model.migrate_projects(d, self.names)
+                migrate.migrate_projects(d, self.names)
+                changed = True
+            fixed = migrate.repair_agent_notes(d, self.cfg.agents_dir, self.names)
+            if fixed:
+                print(f"tiroir: {fixed} agent notes read again from their file (text lost by an older version)", flush=True)
                 changed = True
             orphans = model.adopt_orphans(d, self.names)
             if model.adopt_drawers(d, self.names) or orphans or changed:
@@ -108,6 +114,7 @@ class App:
             with self.store.lock:
                 snapshot = json.loads(json.dumps(self.store.read()))
             if not agents.import_agent_notes(snapshot, self.cfg.agents_dir, self.names):
+                self.warn_full(snapshot)
                 return
             with self.store.lock:
                 cur = self.store.read()
@@ -127,3 +134,9 @@ class App:
                 self.journal.add(who, "create", "notes", nid)
         finally:
             self.import_lock.release()
+
+    def warn_full(self, d: dict) -> None:
+        """Say it once in the server log: agent files would otherwise be ignored without a word."""
+        if agents.full(d) and not self.told_full:
+            print("tiroir: too many notes, agent files are no longer imported (empty the trash)", file=sys.stderr, flush=True)
+        self.told_full = agents.full(d)
